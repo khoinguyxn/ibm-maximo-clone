@@ -22,7 +22,7 @@ A planning-first clone of IBM Maximo 7.6.1.2 purchase-contract release-PO approv
 1. `uv sync` installs the pinned Python 3.15.0 toolchain and dependencies.
 2. `docker compose up -d postgres` starts Postgres 19.
 3. Set `MIGRATION_DATABASE_URL` (see [.env.example](.env.example)) and run `uv run alembic upgrade head`.
-4. Run the quality gates: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports`, `uv run pytest`.
+4. Run the quality gates: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run pyright`, `uv run lint-imports`, `uv run pytest`.
 
 ## Scope
 

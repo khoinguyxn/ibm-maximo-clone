@@ -26,7 +26,7 @@ rules:
 operations:
   apply:
     guidance:
-      - Before checking a task, run `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports` and the task's `uv run pytest` tests; record observed results.
+      - Before checking a task, run `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run pyright`, `uv run lint-imports` and the task's `uv run pytest` tests; record observed results.
       - Before each commit, run `/open-code-review` on the pending change and resolve every verified critical, high or medium finding; record any uncertain finding and why it was not changed.
       - Keep the context guards on every task (pure contract.py, fresh container per scenario, exact BMXAA status/code/message assertions).
       - If scope changes, update the canonical spec first, then run `openspec-update-change` and update the plan in the same change.

@@ -15,6 +15,7 @@ dependencies = [
 dev = [
     "httpx>=0.29.0",
     "import-linter>=2.18",
+    "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-bdd>=9.0.1",
     "ruff>=0.17.8",
@@ -42,6 +43,17 @@ exclude = ["*.md"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 bdd_features_base_dir = "tests/integration/features"
+
+[tool.pyright]
+include = ["src/app", "tests/unit"]
+extraPaths = ["src"]
+pythonVersion = "3.15"
+typeCheckingMode = "standard"
+reportUnknownArgumentType = "error"
+reportUnknownLambdaType = "error"
+reportUnknownMemberType = "error"
+reportUnknownParameterType = "error"
+reportUnknownVariableType = "error"
 
 [tool.importlinter]
 root_packages = ["app"]

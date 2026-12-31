@@ -25,7 +25,7 @@
 - The `Contract` aggregate in `contract.py` imports no FastAPI, SQLAlchemy, Pydantic or `app.database`. Handlers depend on the `ContractRepository` Protocol, never on SQLAlchemy. One use case per module; no base handler or base repository.
 - Follow the canonical spec section `Object cardinalities` for every multiplicity: 1 Contract to 0..N Releases, 1 Release to 1..3 audit events across the two slices, 1 BDD scenario to 1 fresh Postgres Testcontainer, 1 Testcontainer to 1 database with 4 tables, 8 service feature files to 67 scenarios, and 1 evidence report to 22 flowcharts. Update that table before changing a relationship.
 - Scenario translation: the 67 OpenSpec delta scenarios are criteria mapped in `docs/specs/contract-release-service/scenario-traceability.md` to canonical Gherkin scenarios or named unit tests; only the canonical Gherkin blocks become `.feature` files, each step line binds to exactly one pytest-bdd definition, and BMXAA error steps assert HTTP status, code and the exact message template.
-- Quality gate: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports`, `uv run pytest`. Docker is required for Testcontainers integration tests. Before each commit, run `/open-code-review` on the pending change and resolve every verified critical, high or medium finding; record any uncertain finding and why it was not changed. Every task ends with a commit.
+- Quality gate: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run pyright`, `uv run lint-imports`, `uv run pytest`. Docker is required for Testcontainers integration tests. Before each commit, run `/open-code-review` on the pending change and resolve every verified critical, high or medium finding; record any uncertain finding and why it was not changed. Every task ends with a commit.
 - Test isolation: every integration test and every pytest-bdd scenario runs against its own fresh Postgres Testcontainer. The fixture is function-scoped; no container is shared across scenarios and no truncate cleanup is used to fake isolation.
 - Before requesting merge, produce a flowchart derived from the implemented code and compare it with F01–F22 in `docs/evidence/maximo-contracts-lab/EVIDENCE_REPORT.md` §13 in `docs/verification/slice-1-flowchart-comparison.md`.
 
@@ -677,6 +677,7 @@ uv sync --frozen
 uv run ruff check .
 uv run ruff format --check .
 uv run ty check
+uv run pyright
 uv run lint-imports
 uv run pytest
 openspec validate contract-release-service --strict
