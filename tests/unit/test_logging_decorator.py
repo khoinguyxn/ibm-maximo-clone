@@ -15,7 +15,7 @@ class Handler:
 
 def test_logged_logs_rejection_code_and_status(caplog: LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING):
-        result = Handler().handle()
+        result: Result[int, Error] = Handler().handle()
     assert not result.is_ok
     assert result.error == Error("BMXAA3229E", "over", 422)
     assert "BMXAA3229E" in caplog.text

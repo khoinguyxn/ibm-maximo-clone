@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Never
 
 
 @dataclass(frozen=True, slots=True)
@@ -6,13 +7,13 @@ class Result[T, E]:
     value: T | None
     error: E | None
 
-    @classmethod
-    def ok(cls, value: T) -> Result[T, E]:
-        return cls(value=value, error=None)
+    @staticmethod
+    def ok[U, F = Never](value: U) -> Result[U, F]:
+        return Result(value=value, error=None)
 
-    @classmethod
-    def err(cls, error: E) -> Result[T, E]:
-        return cls(value=None, error=error)
+    @staticmethod
+    def err[F, U = Never](error: F) -> Result[U, F]:
+        return Result(value=None, error=error)
 
     @property
     def is_ok(self) -> bool:
