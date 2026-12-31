@@ -5,7 +5,7 @@ Project-specific rules for the contract release service. Generic engineering pra
 ## Project Context
 
 - **Project:** Contract Release Service, a Python clone of IBM Maximo 7.6.1.2 release-PO approval controls, in `ibm-maximo-clone`.
-- **Stack:** Python 3.15.0 (`.python-version`), FastAPI, Pydantic 2, SQLAlchemy 2.x sync with psycopg 3, Alembic, Postgres 16, pytest, pytest-bdd, Testcontainers, uv, Ruff, ty, import-linter.
+- **Stack:** Python 3.15.0 (`.python-version`), FastAPI, Pydantic 2, SQLAlchemy 2.x sync with psycopg 3, Alembic, Postgres 19, pytest, pytest-bdd, Testcontainers, uv, Ruff, ty, import-linter.
 - **Primary source:** `src/app/` (`common/`, `database/`, `features/contracts/`); migrations in `migrations/versions/`; tests in `tests/unit/`, `tests/integration/` and `tests/integration/features/`.
 - **Architecture record:** canonical spec `docs/specs/contract-release-service/Contract release service spec.md`; active OpenSpec change `openspec/changes/contract-release-service/`; slice 1 plan `docs/superpowers/plans/2026-12-31-contract-release-service.md`; lab evidence copies in `docs/evidence/maximo-contracts-lab/`; domain terms in `GLOSSARY.md`.
 - **Format, lint, typecheck, test:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports`, `uv run pytest`; `openspec validate contract-release-service --strict`. Integration tests need Docker for Testcontainers.
