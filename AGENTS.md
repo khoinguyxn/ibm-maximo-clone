@@ -38,6 +38,7 @@ Project-specific rules for the contract release service. Generic engineering pra
 ## Verification and Merge Gate
 
 - Before claiming a task complete, run the project quality gate above. Run `openspec validate contract-release-service --strict` after changing planning artifacts.
+- Integration fixtures start a fresh Postgres Testcontainer per test and per pytest-bdd scenario (function-scoped). Never reuse a container across scenarios or rely on truncating tables for isolation.
 - Before requesting merge, complete the flowchart comparison task: produce a flowchart from the implemented code and compare it with report flowcharts F01–F22 in `docs/verification/slice-1-flowchart-comparison.md`. This is a merge gate in addition to tests.
 - Run the installed `/style-review` skill on every Markdown file a branch adds or modifies before merging into `main`; record audited paths and findings in the merge notes.
 

@@ -14,7 +14,7 @@
 
 ## 3. Persistence
 
-- [ ] 3.1 Define the `contracts`, `releases` and `audit_event` tables and imperative mappings, write Alembic revision `0001_slice1_schema` with checks, unique indexes on both primary keys and `releases(contract_id, release_no)`, the no-`details` audit shape and `app_role` grants; verify `uv run alembic upgrade head` on Testcontainers Postgres and schema assertions pass
+- [ ] 3.1 Define the `contracts`, `releases` and `audit_event` tables and imperative mappings, write Alembic revision `0001_slice1_schema` with checks, unique indexes on both primary keys and `releases(contract_id, release_no)`, the no-`details` audit shape and `app_role` grants; add a function-scoped fixture that starts one fresh Testcontainers Postgres per test/scenario and runs the migration; verify the schema assertions pass
 - [ ] 3.2 Implement `SqlContractRepository` with `add_contract`, `get_for_update`, `get_release_contract_id`, `add_release`, `update_release`, `add_audit_event` and `commit`; verify repository round-trip and row-lock integration tests pass against Testcontainers Postgres
 
 ## 4. Slice 1 Use Cases

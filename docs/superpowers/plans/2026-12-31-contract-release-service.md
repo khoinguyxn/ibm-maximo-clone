@@ -24,6 +24,7 @@
 - `audit_event` columns in slice 1 are exactly `id, entity_type, entity_id, action, old_status, new_status, occurred_at, utc_offset`; no `changed_by`, actor or `details`. Accepted create contract, create release and approve write one row each in the same transaction. Rejected requests and `BMXAA0724W` warnings write none. The application role (`app_role`) has only `SELECT, INSERT` on `audit_event`, no `DELETE` on contracts or releases; migrations run as the owner role through `MIGRATION_DATABASE_URL`; the app connects through `DATABASE_URL`.
 - The `Contract` aggregate in `contract.py` imports no FastAPI, SQLAlchemy, Pydantic or `app.database`. Handlers depend on the `ContractRepository` Protocol, never on SQLAlchemy. One use case per module; no base handler or base repository.
 - Quality gate: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports`, `uv run pytest`. Docker is required for Testcontainers integration tests. Every task ends with a commit.
+- Test isolation: every integration test and every pytest-bdd scenario runs against its own fresh Postgres Testcontainer. The fixture is function-scoped; no container is shared across scenarios and no truncate cleanup is used to fake isolation.
 - Before requesting merge, produce a flowchart derived from the implemented code and compare it with F01–F22 in `docs/evidence/maximo-contracts-lab/EVIDENCE_REPORT.md` §13 in `docs/verification/slice-1-flowchart-comparison.md`.
 
 ## Review Focus
@@ -273,12 +274,12 @@ git commit -m "feat: add contract aggregate and contract errors"
 - Consumes: `Contract`, `Release` dataclasses and enums from Task 4.
 - Produces:
   - `metadata = MetaData()`; tables `contracts`, `releases`, `audit_event`; `mapper_registry` mapping `Contract` and `Release` imperatively with `Contract.releases` relationship ordered by `release_no`.
-  - `tests/integration/conftest.py` session fixtures `postgres_container`, `owner_url`, `app_url`, `owner_engine`, plus autouse `clean_database` that truncates `audit_event, releases, contracts RESTART IDENTITY CASCADE` through the owner engine.
+  - `tests/integration/conftest.py` function-scoped fixtures `postgres_container`, `owner_url`, `app_url`, `owner_engine`, one fresh Postgres container per test and per pytest-bdd scenario. There is no shared container and no `clean_database` truncate fixture.
   - Alembic revision `0001_slice1_schema` that creates the schema, the `app_role` LOGIN role with password `app_password`, and grants.
 
 - [ ] **Step 1: Write the failing schema integration test and fixtures**
 
-`tests/integration/conftest.py` starts one `PostgresContainer("postgres:16-alpine", driver="psycopg")` per session, yields, and stops it. `owner_url` comes from `get_connection_url()`. `app_url` is `make_url(owner_url).set(username="app_role", password="app_password")`. The session fixture runs `alembic.command.upgrade(alembic_config("alembic.ini"), "head")` with `MIGRATION_DATABASE_URL=owner_url`.
+Each test function, and therefore each pytest-bdd scenario, starts its own `PostgresContainer("postgres:16-alpine", driver="psycopg")` in the function-scoped `postgres_container` fixture, yields the container, and stops it at teardown. `owner_url` comes from `get_connection_url()`. `app_url` is `make_url(owner_url).set(username="app_role", password="app_password")`. Each fresh container runs `alembic.command.upgrade(alembic_config("alembic.ini"), "head")` with `MIGRATION_DATABASE_URL=owner_url`; `owner_engine` is disposed at teardown. No scenario ever reaches a container started by another scenario, so tests do not truncate tables or reset identities between scenarios.
 
 `tests/integration/test_schema.py`:
 
@@ -403,7 +404,7 @@ git commit -m "feat: add SQL contract repository with row locking"
   - `POST /contracts` returning 201 `ContractResponse` or an error `JSONResponse`; no user header is declared or read.
   - dependencies `get_session`, `get_contract_repository`, `get_clock`, `get_create_contract_handler`.
   - `tests/unit/fakes.py`: `FixedClock` (mutable `now()` value, defaults to a UTC aware datetime) and `FakeContractRepository` implementing `ContractRepository` with in-memory `contracts`, `audit_events`, `committed` flag, id counters, and the same method names as the Protocol.
-  - `tests/integration/conftest.py` additional fixtures: `clock` (a `FixedClock`), `app` (`create_app(database_url=app_url, clock=clock)`) and `client` (`TestClient(app)`).
+  - `tests/integration/conftest.py` additional function-scoped fixtures: `clock` (a `FixedClock`), `app` (`create_app(database_url=app_url, clock=clock)`) and `client` (`TestClient(app)`). Each scenario gets a fresh `clock`, `app` and `client` bound to that scenario's own Postgres container.
   - `tests/integration/features/steps/support.py`: shared request builders, API call helpers and context helpers. `tests/integration/features/steps/create_contract_steps.py`: step definitions for `create_contract.feature`. `tests/integration/features/conftest.py` lists `pytest_plugins = ["tests.integration.features.steps.create_contract_steps"]` and grows by one step module per BDD task. `tests/integration/features/test_create_contract.py` calls `scenarios("create_contract.feature")`.
 
 - [ ] **Step 1: Write failing handler unit tests and create-contract step definitions**
@@ -607,7 +608,7 @@ git commit -m "test: add concurrency bdd steps for contract row locking"
 - Test: `tests/integration/features/audit_role.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: `app_url`, `owner_engine`, `client`, `clean_database`.
+- Consumes: `app_url`, `owner_engine`, `client`.
 - Produces: step definitions for `audit_role.feature` and `test_audit_role.py` calling `scenarios("audit_role.feature")`.
 
 - [ ] **Step 1: Write the database-role step definitions**

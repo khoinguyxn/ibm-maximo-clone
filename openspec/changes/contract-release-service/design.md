@@ -61,6 +61,7 @@ Slice 1 has no authentication and no user header. Audit rows have no actor (`cha
 ## Risks / Trade-offs
 
 - [Concurrency bugs can pass sequential tests] → Keep the two threading tests against Testcontainers Postgres and run them in CI.
+- [One fresh Testcontainer per scenario slows the integration suite] → Accept the startup cost for strict isolation: every pytest-bdd scenario gets a function-scoped Postgres container and never shares data, identities or privileges with another scenario.
 - [Money formatting drift between responses and messages] → One `format_money` helper, asserted with positive, negative, zero and error-message cases.
 - [Lock scope is easy to weaken] → `get_for_update` is the only locking method; approve, create release and later cancel all call it.
 - [Role grants depend on Postgres defaults] → The integration test connects as `app_role` and asserts UPDATE/DELETE on `audit_event` and DELETE on contracts/releases fail.

@@ -35,7 +35,7 @@ The service is a Python API on Postgres, organised as vertical slices around a p
 | Lint and format | Ruff |
 | Package and project manager | uv |
 | Validation | Pydantic, for request and response schemas |
-| Tests | pytest, pytest-bdd, Testcontainers |
+| Tests | pytest, pytest-bdd, Testcontainers (one fresh Postgres container per scenario) |
 | Later phase | Redis, Kafka (outbox), GCP (Cloud Run, Cloud SQL) |
 
 | Practice | How it applies here |
@@ -293,7 +293,7 @@ Slice 1 keeps no actor and no `details` column. There is no `changed_by`, `detai
 
 The Gherkin blocks below are the acceptance scenarios. Each block is ready to copy into the file named in its heading under `tests/integration/features/`, then translated into step definitions in `tests/integration/features/steps/`. Steps use the business wording of `approve_release.feature`: they drive the JSON API through the HTTP client, and read Postgres directly only for amounts, audit rows, schema and role assertions that the API does not expose.
 
-Slice 1 is done when every scenario in `approve_release.feature`, `approve_release_rules.feature`, `create_contract.feature`, `create_release.feature`, `release_concurrency.feature`, `audit_trail.feature` and `audit_role.feature` passes against a real Postgres in Testcontainers. Slice 2 is done when every scenario in `slice2_cancel_costs.feature` passes. `approve_release.feature` is the first plan task; no service code or test has been run yet. The concurrency scenarios are our design, since the sandbox tests did not cover concurrent approval.
+Slice 1 is done when every scenario in `approve_release.feature`, `approve_release_rules.feature`, `create_contract.feature`, `create_release.feature`, `release_concurrency.feature`, `audit_trail.feature` and `audit_role.feature` passes against a real Postgres in Testcontainers. Each scenario runs in its own fresh Postgres Testcontainer, started and stopped per scenario; no database is shared or truncated between scenarios. Slice 2 is done when every scenario in `slice2_cancel_costs.feature` passes. `approve_release.feature` is the first plan task; no service code or test has been run yet. The concurrency scenarios are our design, since the sandbox tests did not cover concurrent approval.
 
 ### `tests/integration/features/approve_release.feature`
 
