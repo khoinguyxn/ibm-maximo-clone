@@ -36,7 +36,7 @@ Use synchronous SQLAlchemy 2.x `Session` with psycopg 3 and synchronous FastAPI 
 
 `features/contracts/contract.py` is a plain dataclass module with `Contract` and `Release`, enums, and the rules. It imports only the standard library and `common/` (`Result`, `Error`, `AuditEvent`); it never imports FastAPI, SQLAlchemy or Pydantic. Each use case is one module holding its Pydantic command, handler and FastAPI endpoint. The repository is a `typing.Protocol`; `database/repository.py` implements it with SQLAlchemy and a fake implements it for handler unit tests.
 
-`Contract.create_release(now, pretax_amount, tax)` and `Contract.approve_release(release_id, now, confirm_overrun)` return `Result[Release, Error]`. The aggregate owns the status change and `approved_at`; handlers never assign status. The repository exposes only `add_contract`, `get_for_update`, `get_release_contract_id`, `add_release`, `update_release`, `add_audit_event` and `commit`.
+`Contract.request_release(now, pretax_amount, tax)` and `Contract.approve_release(release_id, now, confirm_overrun)` return `Result[Release, Error]`. The aggregate owns the status change and `approved_at`; handlers never assign status. The repository exposes only `add_contract`, `get_for_update`, `get_release_contract_id`, `add_release`, `update_release`, `add_audit_event` and `commit`.
 
 ### Locking and isolation
 

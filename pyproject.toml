@@ -57,9 +57,17 @@ reportUnknownVariableType = "error"
 
 [tool.importlinter]
 root_packages = ["app"]
+include_external_packages = true
 
-# import-linter fails when no contract is configured; replaced by the two forbidden contracts in Task 4.
 [[tool.importlinter.contracts]]
-name = "App package layer"
-type = "layers"
-layers = ["app"]
+name = "Domain is pure"
+type = "forbidden"
+source_modules = ["app.features.contracts.contract", "app.features.contracts.errors"]
+# app.database is repeated in both contracts on purpose: contract.py violations surface in both.
+forbidden_modules = ["fastapi", "sqlalchemy", "pydantic", "app.database"]
+
+[[tool.importlinter.contracts]]
+name = "Features do not import database"
+type = "forbidden"
+source_modules = ["app.features.contracts"]
+forbidden_modules = ["app.database"]

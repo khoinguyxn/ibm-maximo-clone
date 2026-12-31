@@ -6,7 +6,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from app.common.errors import Error, error_response
+from app.common.errors import Error
+from app.http_errors import error_response
 from app.main import create_app
 
 DATABASE_URL = "postgresql+psycopg://unused:unused@127.0.0.1:1/unused"

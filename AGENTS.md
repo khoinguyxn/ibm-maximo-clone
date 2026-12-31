@@ -22,7 +22,7 @@ Project-specific rules for the contract release service. Generic engineering pra
 
 ## Architecture Boundaries
 
-- `src/app/features/contracts/contract.py` is pure domain: no FastAPI, SQLAlchemy, Pydantic or `app.database` imports. `Contract` owns the money, date and status rules through `create_release` and `approve_release`; handlers never assign a status or `approved_at`.
+- `src/app/features/contracts/contract.py` is pure domain: no FastAPI, SQLAlchemy, Pydantic or `app.database` imports. `Contract` owns the money, date and status rules through `request_release` and `approve_release`; handlers never assign a status or `approved_at`.
 - Each use case is one module (`create_contract.py`, `create_release.py`, `approve_release.py`) owning its Pydantic command, thin handler and FastAPI endpoint. `dependencies.py` is the composition root.
 - `features/contracts/repository.py` defines `ContractRepository`; `database/repository.py` is its only SQL implementation. All contract row locking goes through `get_for_update`. No base handler or base repository.
 - `database/tables.py` maps the plain dataclasses with SQLAlchemy imperative mapping; `migrations/versions/0001_slice1_schema.py` owns DDL, unique indexes and `app_role` grants. The app connects as `app_role` through `DATABASE_URL`; Alembic runs as the owner through `MIGRATION_DATABASE_URL`.

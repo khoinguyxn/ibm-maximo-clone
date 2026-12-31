@@ -175,7 +175,7 @@ git commit -m "feat: add shared result money serialization and logging primitive
 ### Task 3: FastAPI App Factory, Shared Error Handlers and Architecture Rules
 
 **Files:**
-- Create: `src/app/main.py`, `src/app/common/errors.py` handler functions, `tests/unit/test_app_errors.py`
+- Create: `src/app/main.py`, `src/app/http_errors.py`, `tests/unit/test_app_errors.py`
 - Modify: `pyproject.toml` import-linter contracts if not already complete
 
 **Interfaces:**
@@ -197,7 +197,7 @@ Expected: FAIL because `app.main` or the handlers are missing.
 
 - [ ] **Step 3: Implement the app factory and handlers**
 
-Create `create_app` with `FastAPI(title="Contract Release Service")`, register `RequestValidationError` and `Exception` handlers, and attach the engine, `sessionmaker(bind=engine, expire_on_commit=False)` and clock to `app.state`. Do not create a module-level `app`; uvicorn will run `app.main:create_app --factory`. Keep the import-linter forbidden contracts passing.
+Create `create_app` with `FastAPI(title="Contract Release Service")`, register `RequestValidationError` and `Exception` handlers from `app.http_errors`, and attach the engine, `sessionmaker(bind=engine, expire_on_commit=False)` and clock to `app.state`. Keep `app.common.errors` framework-free so pure domain modules can import `Error`. Do not create a module-level `app`; uvicorn will run `app.main:create_app --factory`. Keep the import-linter forbidden contracts passing.
 
 - [ ] **Step 4: Run tests and architecture check**
 
@@ -207,7 +207,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add src/app/main.py src/app/common/errors.py tests/unit/test_app_errors.py pyproject.toml
+git add src/app/main.py src/app/http_errors.py tests/unit/test_app_errors.py pyproject.toml
 git commit -m "feat: add fastapi app factory and shared error envelope"
 ```
 
@@ -226,7 +226,7 @@ git commit -m "feat: add fastapi app factory and shared error envelope"
   - `Release(contract_id, release_no, pretax_amount, tax, status, created_at, approved_at, id=None)`.
   - `Contract(type, status, create_release, max_amount, max_release_amount, can_exceed, start_at, end_at, utc_offset, id=None, releases=...)`.
   - Properties `committed`, `uncommitted`, `remaining` (`remaining = max_amount - committed`; committed sums pretax of APPR releases, uncommitted sums WAPPR).
-  - `Contract.create_release(*, now: datetime, pretax_amount: Decimal, tax: Decimal) -> Result[Release, Error]`.
+  - `Contract.request_release(*, now: datetime, pretax_amount: Decimal, tax: Decimal) -> Result[Release, Error]`.
   - `Contract.approve_release(*, release_id: int, now: datetime, confirm_overrun: bool = False) -> Result[Release, Error]`.
   - `ContractErrors` factories returning `Error` with the exact templates from the spec section `Error messages`: `contract_not_found` (404 `Contract {contract_id} was not found.`), `release_not_found` (404 `Release {release_id} was not found.`), `not_started` 422 `BMXAA0767E`, `expired` 422 `BMXAA0775E`, `release_not_allowed` 422 `RELEASE_NOT_ALLOWED` (`This contract does not allow release creation.`), `not_waiting` 409 `NOT_WAITING` (`Release {release_id} is not waiting for approval.`), `over_release_cap` 422 `BMXAA3231E` (`{max_release_amount}` and `{excess}`), `over_contract_maximum` 422 `BMXAA3229E` (`{max_amount}` and `{overrun}`), `overrun_warning` 409 `BMXAA0724W` (`{max_amount}`, `{contract_id}` and `{overrun}`). Money placeholders use `format_money`. `ALREADY_CANCELLED` is reserved for slice 2 and is not added in this plan.
 
@@ -234,14 +234,16 @@ git commit -m "feat: add fastapi app factory and shared error envelope"
 
 `tests/unit/test_contract_domain.py` covers these assertions:
 
-- `test_committed_uncommitted_and_negative_remaining`: releases APPR 500, WAPPR 600 on max 1000 give committed 500, uncommitted 600, remaining 500; an exceedable contract with committed 400 and max 350 gives remaining `-50`.
-- `test_create_release_rejects_not_started_expired_and_disabled_in_order`: not started gives `BMXAA0767E`; expired gives `BMXAA0775E`; active but `create_release=False` gives `RELEASE_NOT_ALLOWED`; expired PRICE gives `BMXAA0775E`; `now == start_at` succeeds; `now == end_at` gives `BMXAA0775E`.
-- `test_create_release_assigns_next_release_no_and_wappr_fields`: `release_no` 1 then 2, status WAPPR, `approved_at` None, `created_at == now`, `contract_id == contract.id`.
-- `test_approve_release_cap_is_hard_and_before_maximum`: 600 against cap 500 gives `BMXAA3231E` and stays WAPPR even when `can_exceed=True`; when both cap and maximum fail the code is `BMXAA3231E`; 500 at cap 500 passes when maximum allows.
-- `test_approve_release_hard_maximum_and_exact_boundary`: 100 committed max 150 cap 100 approving 100 gives `BMXAA3229E` and stays WAPPR; 500 committed max 1000 cap 1000 approving 500 gives APPR with remaining 0.
-- `test_approve_release_exceedable_warns_then_confirms_and_does_not_bypass_cap`: 200 committed max 350 cap 250 approving 200 gives `BMXAA0724W` with status WAPPR and `approved_at` None; the same with `confirm_overrun=True` gives APPR; with cap 500 and release 600 `confirm_overrun=True` gives `BMXAA3231E`; confirm flag within limits approves.
-- `test_approve_release_rejects_non_wappr_and_rechecks_expiry_not_at_all`: APPR and CAN both give `NOT_WAITING`; unknown release id gives `NOT_FOUND`; an expired contract's existing WAPPR release still becomes APPR on approval (R9) and sets `approved_at == now`.
-- `test_error_messages_match_catalogue_templates`: cap 500 / release 600 gives exact `The purchase order cannot be approved. The cost of the release PO exceeds the maximum amount of 500,00 ₫ for a single release by 100,00 ₫.`; max 150 / committed 100 / release 100 gives exact `The purchase order cannot be approved. The cost of the release PO exceeds the maximum value of 150,00 ₫ on the contract by 50,00 ₫.`; max 350 / committed 200 / release 200 / contract id 1 gives exact `Approving this release PO will exceed the maximum value of 350,00 ₫ of contract 1 by 50,00 ₫. Do you want to proceed?`; `BMXAA0767E` and `BMXAA0775E` use their exact static catalogue sentences.
+- `test_committed_sums_only_approved_releases`, `test_uncommitted_sums_only_waiting_releases`, `test_remaining_is_max_amount_minus_committed`, `test_remaining_can_be_negative_for_exceedable_contract` and `test_empty_contract_has_zero_balances_and_full_remaining`: releases APPR 500, WAPPR 600 on max 1000 give committed 500, uncommitted 600, remaining 500; an exceedable contract with committed 400 and max 350 gives remaining `-50`.
+- `test_request_release_rejections_use_expected_code_and_leave_releases_unchanged` and `test_request_release_succeeds_at_start_at`: not started gives `BMXAA0767E`; expired gives `BMXAA0775E`; active but `create_release=False` gives `RELEASE_NOT_ALLOWED`; expired PRICE gives `BMXAA0775E`; `now == start_at` succeeds; `now == end_at` gives `BMXAA0775E`.
+- `test_request_release_assigns_first_release_no_and_wappr_fields` and `test_request_release_assigns_next_release_no`: `release_no` 1 then 2, status WAPPR, `approved_at` None, `created_at == now`, `contract_id == contract.id`.
+- `test_approve_release_rejects_over_release_cap_even_on_exceedable_contract`, `test_approve_release_checks_release_cap_before_contract_maximum` and `test_approve_release_accepts_release_at_exact_release_cap`: 600 against cap 500 gives `BMXAA3231E` and stays WAPPR even when `can_exceed=True`; when both cap and maximum fail the code is `BMXAA3231E`; 500 at cap 500 passes when maximum allows.
+- `test_approve_release_rejects_over_hard_maximum` and `test_approve_release_accepts_release_at_exact_contract_maximum`: 100 committed max 150 cap 100 approving 100 gives `BMXAA3229E` and stays WAPPR; 500 committed max 1000 cap 1000 approving 500 gives APPR with remaining 0.
+- `test_approve_release_warns_on_exceedable_overrun_without_changing_state`, `test_approve_release_confirms_exceedable_overrun`, `test_approve_release_confirmation_does_not_bypass_release_cap` and `test_approve_release_accepts_confirmed_release_within_limits`: 200 committed max 350 cap 250 approving 200 gives `BMXAA0724W` with status WAPPR and `approved_at` None; the same with `confirm_overrun=True` gives APPR; with cap 500 and release 600 `confirm_overrun=True` gives `BMXAA3231E`; confirm flag within limits approves.
+- `test_approve_release_rejects_non_waiting_release`, `test_approve_release_rejects_unknown_release` and `test_approve_release_does_not_check_contract_dates`: APPR and CAN both give `NOT_WAITING`; unknown release id gives `NOT_FOUND`; an expired contract's existing WAPPR release still becomes APPR on approval (R9) and sets `approved_at == now`.
+- `test_release_cap_error_message_matches_catalogue`, `test_contract_maximum_error_message_matches_catalogue`, `test_overrun_warning_message_matches_catalogue`, `test_request_release_static_error_messages_match_catalogue`, `test_release_not_allowed_error_message_matches_catalogue` and `test_contract_error_factories_use_exact_templates`: cap 500 / release 600 gives exact `The purchase order cannot be approved. The cost of the release PO exceeds the maximum amount of 500,00 ₫ for a single release by 100,00 ₫.`; max 150 / committed 100 / release 100 gives exact `The purchase order cannot be approved. The cost of the release PO exceeds the maximum value of 150,00 ₫ on the contract by 50,00 ₫.`; max 350 / committed 200 / release 200 / contract id 1 gives exact `Approving this release PO will exceed the maximum value of 350,00 ₫ of contract 1 by 50,00 ₫. Do you want to proceed?`; `BMXAA0767E` and `BMXAA0775E` use their exact static catalogue sentences.
+
+Each test uses separate `# Arrange`, `# Act`, and `# Assert` sections; equivalent cases use `pytest.mark.parametrize`.
 
 - [ ] **Step 2: Run to verify failure**
 
@@ -250,7 +252,7 @@ Expected: FAIL because `app.features.contracts.contract` does not exist.
 
 - [ ] **Step 3: Implement the aggregate and errors**
 
-Keep `contract.py` free of FastAPI, SQLAlchemy, Pydantic and `app.database`. Implement the rules in the order fixed by the spec and the chart. `create_release` appends the new Release to `self.releases` only on success. `approve_release` mutates status and `approved_at` only after every check passes; error results leave state unchanged.
+Keep `contract.py` free of FastAPI, SQLAlchemy, Pydantic and `app.database`. Implement the rules in the order fixed by the spec and the chart. `request_release` appends the new Release to `self.releases` only on success. `approve_release` mutates status and `approved_at` only after every check passes; error results leave state unchanged.
 
 - [ ] **Step 4: Run domain tests and import rules**
 
@@ -397,7 +399,7 @@ git commit -m "feat: add SQL contract repository with row locking"
 - Test: `tests/unit/test_create_contract_handler.py`, `tests/integration/features/create_contract.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: `Contract`, `ContractErrors`, `ContractRepository`, `Clock`, `format_money`, `format_timestamp`, `Error`, `Result`, `AuditEvent`, `error_response`, `logged`.
+- Consumes: `Contract`, `ContractErrors`, `ContractRepository`, `Clock`, `format_money`, `format_timestamp`, `Error`, `Result`, `AuditEvent`, `error_response` from `app.http_errors`, `logged`.
 - Produces:
   - `CreateContractCommand` Pydantic model with fields `type`, `create_release`, `max_amount`, `max_release_amount`, `can_exceed`, `start_at`, `end_at`; property `utc_offset_minutes`.
   - `ContractResponse` with fields `id`, `type`, `status`, `create_release`, `max_amount`, `max_release_amount`, `can_exceed`, `start_at`, `end_at`, `utc_offset`, and `from_domain(contract)`.
@@ -447,7 +449,7 @@ git commit -m "feat: add create contract endpoint and bdd steps"
 - Test: `tests/integration/features/create_release.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response`, `logged`, the Task 7 fixtures and `steps/support.py` helpers.
+- Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response` from `app.http_errors`, `logged`, the Task 7 fixtures and `steps/support.py` helpers.
 - Produces:
   - `CreateReleaseCommand` with required `pretax_amount`, `tax` validated by `validate_money`.
   - `CreateReleaseHandler(repository, clock)` with `handle(contract_id: int, command: CreateReleaseCommand) -> Result[Release, Error]`.
@@ -466,7 +468,7 @@ Expected: FAIL because the module, handler and route do not exist.
 
 - [ ] **Step 2: Implement the use case and wire it**
 
-Handler: `now = clock.now().astimezone(UTC)`; `contract = repository.get_for_update(contract_id)`; if None return `contract_not_found`; `result = contract.create_release(now=now, pretax_amount=command.pretax_amount, tax=command.tax)`; if error return it; `release = repository.add_release(result.value)`; add `AuditEvent(entity_type="release", entity_id=release.id, action="CREATE", old_status=None, new_status="WAPPR", occurred_at=now, utc_offset=contract.utc_offset)`; `commit()`; return ok(release). Wrap `handle` in `@logged`. Endpoint returns 201 `ReleaseResponse.from_domain`. Register the router and dependency.
+Handler: `now = clock.now().astimezone(UTC)`; `contract = repository.get_for_update(contract_id)`; if None return `contract_not_found`; `result = contract.request_release(now=now, pretax_amount=command.pretax_amount, tax=command.tax)`; if error return it; `release = repository.add_release(result.value)`; add `AuditEvent(entity_type="release", entity_id=release.id, action="CREATE", old_status=None, new_status="WAPPR", occurred_at=now, utc_offset=contract.utc_offset)`; `commit()`; return ok(release). Wrap `handle` in `@logged`. Endpoint returns 201 `ReleaseResponse.from_domain`. Register the router and dependency.
 
 - [ ] **Step 3: Run the handler unit tests and the create-release feature**
 
@@ -489,7 +491,7 @@ git commit -m "feat: add create release endpoint and bdd steps"
 - Test: `tests/integration/features/approve_release.feature` and `tests/integration/features/approve_release_rules.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response`, `logged`, Task 7 and 8 fixtures and `steps/support.py` helpers.
+- Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response` from `app.http_errors`, `logged`, Task 7 and 8 fixtures and `steps/support.py` helpers.
 - Produces:
   - `ApproveReleaseCommand` with `confirm_overrun: bool = False`.
   - `ApproveReleaseHandler(repository, clock)` with `handle(release_id: int, command: ApproveReleaseCommand) -> Result[Release, Error]`.

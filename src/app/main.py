@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.common.clock import Clock, SystemClock
-from app.common.errors import unhandled_exception_handler, validation_exception_handler
+from app.http_errors import unhandled_exception_handler, validation_exception_handler
 
 
 def create_app(*, database_url: str | None = None, clock: Clock | None = None) -> FastAPI:
