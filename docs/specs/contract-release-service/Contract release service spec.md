@@ -289,6 +289,61 @@ Slice 1 keeps no actor and no `details` column. There is no `changed_by`, `detai
 
 **Known limit:** slice 1 records no actor. It has no authentication and reads no user header, so the trail shows what happened and when, but not who did it. The later Authentication ticket adds a verified user and a `changed_by` field on audit events.
 
+## Object cardinalities
+
+These are the multiplicities the service, its database, its runtime and its verification assets guarantee. `1` means exactly one, `0..1` means optional, `0..N` means zero or more and `1..N` means one or more. A relationship not listed here is not assumed. Cardinalities are enforced by the command validation, database constraint or fixture scope named in the rule column.
+
+### Domain and persistence
+
+| Object A | Object B | Cardinality | Rule and enforcement |
+| --- | --- | --- | --- |
+| Contract aggregate | Release entity | 1 : 0..N | Each release belongs to exactly one contract and changes only through its contract; `releases.contract_id` is a NOT NULL foreign key. |
+| Contract | type | 1 : 1 | Exactly one of BLANKET, PRICE or PURCHASE. |
+| Contract type | create\_release | 1 : 1 | BLANKET maps to true, PRICE maps to false, PURCHASE maps to either boolean. Enforced by command validation and a database check. |
+| Contract | scalar attributes | 1 : 1 each | Every contract has exactly one id, status (APPR), create\_release, max\_amount, max\_release\_amount, can\_exceed, start\_at, end\_at and utc\_offset. No contract attribute is nullable in slice 1. |
+| Release | scalar attributes | 1 : 1 each, approved\_at 0..1 | Every release has exactly one id, contract\_id, release\_no, pretax\_amount, tax, status, created\_at and approved\_at slot. approved\_at is NULL until approval, non-null after approval, and unchanged by cancel. |
+| Contract | release\_no values | 1 : 1..N | A contract with N releases has release\_no values exactly 1..N with no gaps or duplicates; `(contract_id, release_no)` is unique and assigned under the contract row lock. |
+| Release | status | 1 : 1 | Exactly one of WAPPR, APPR or CAN. Slice 1 allows WAPPR to APPR at most once; slice 2 adds WAPPR to CAN and APPR to CAN at most once each; CAN is terminal. |
+| Contract | derived totals | 1 : 1 each | Every contract has exactly one derived committed, uncommitted and remaining Decimal. Committed sums APPR pretax amounts, uncommitted sums WAPPR pretax amounts, remaining is max\_amount minus committed and may be negative. |
+| `contracts` row | `releases` rows | 1 : 0..N | Foreign key releases.contract\_id to contracts.id: many releases to one contract. Contracts and releases are never deleted; the application role has no DELETE on them. |
+| Table row | primary key value | 1 : 1 | contracts.id and releases.id are bigint identity primary keys; each primary key index is unique. |
+| `releases` row | `(contract_id, release_no)` | 1 : 1 | Unique index `ux_releases_contract_id_release_no`; each row has one pair and each pair identifies one release. |
+| `audit_event` row | target entity | N : 1 logical | Each row targets exactly one entity through `(entity_type, entity_id)`; the key is polymorphic so there is no database foreign key. Each contract row has exactly 1 CREATE audit row. Each release row has 1 CREATE plus 0..1 STATUS\_CHANGE in slice 1 (1..2 rows) and 1 CREATE plus 0..2 STATUS\_CHANGE in slice 2 (1..3 rows). |
+| Database | tables | 1 : 4 | One database has three domain tables (contracts, releases, audit\_event) plus `alembic_version` with one row at the single head revision. No other application tables exist in this scope. |
+| Database schema roles | application roles | 1 database : 2 roles | One owner/migration login runs Alembic; one `app_role` login serves the application. `app_role` has SELECT and INSERT on contracts; SELECT, INSERT and UPDATE on releases; SELECT and INSERT on audit\_event; and USAGE and SELECT on sequences. It has zero UPDATE and DELETE privileges on audit\_event and zero DELETE privileges on contracts and releases. |
+
+### Runtime and API
+
+| Object A | Object B | Cardinality | Rule and enforcement |
+| --- | --- | --- | --- |
+| Service instance | API surface | 1 : 3 slice 1 endpoints (5 total) | Slice 1 has `POST /contracts`, `POST /contracts/{id}/releases` and `POST /releases/{id}/approve`; slice 2 adds `POST /releases/{id}/cancel` and `GET /contracts/{id}/costs`. Each endpoint maps to exactly one use-case module and one handler or query class. |
+| FastAPI app instance | runtime components | 1 : 1 each | One app has one SQLAlchemy engine, one session factory, one clock and three slice 1 routers. Each request opens exactly one Session, one repository and one handler instance. |
+| Accepted create-contract request | rows written | 1 : 1 contract + 1 audit\_event | Exactly one new contracts row and one contract CREATE audit row are committed in one transaction. |
+| Accepted create-release request | rows written | 1 : 1 release + 1 audit\_event | Exactly one new releases row and one release CREATE audit row are committed in one transaction. |
+| Accepted approve request | rows written | 1 : 1 release update + 1 audit\_event | Exactly one releases row changes from WAPPR to APPR with approved\_at set, and one release STATUS\_CHANGE audit row is committed in the same transaction. |
+| Rejected or warned request | rows changed | 1 : 0 | No contract or release row changes, zero audit rows are written and zero transactions commit. This includes 409 BMXAA0724W warnings. |
+| Contract row lock | concurrent transactions | 1 : 0..N waiting | At most one transaction holds the FOR UPDATE lock on a contract row at a time; any number of others wait. Each approve, create-release and slice 2 cancel call takes exactly one contract lock; create-contract takes zero. |
+| Error response | code and HTTP status | 1 : 1 | Each error response carries exactly one code and one HTTP status; each code maps to exactly one status; several codes may share a status. |
+| Slice 1 request | actor or user header | 1 : 0 | No authentication, user header or audit actor exists in slice 1; all three POST endpoints accept requests without headers. |
+
+### Tests, BDD and evidence objects
+
+| Object A | Object B | Cardinality | Rule and enforcement |
+| --- | --- | --- | --- |
+| Service spec | feature blocks and scenarios | 1 : 8 : 63 | The spec holds 8 Gherkin feature blocks with 63 scenarios: slice 1 has 7 feature files and 57 scenarios; slice 2 has 1 feature file and 6 scenarios. |
+| Feature file | scenarios | 1 : 1..N | approve\_release 7, approve\_release\_rules 5, create\_contract 18, create\_release 14, release\_concurrency 3, audit\_trail 7, audit\_role 3 and slice2\_cancel\_costs 6. |
+| Scenario | steps | 1 : 2..N | Every scenario has at least one When and one Then. Each step line maps to exactly one step definition; one step definition may serve 0..N step lines across scenarios. |
+| Scenario or integration test item | Postgres Testcontainer | 1 : 1 | Every pytest-bdd scenario and every plain integration test item gets exactly one fresh Postgres container; one container serves exactly one scenario or test item and is stopped at teardown. Shared containers are zero and truncation between scenarios is zero. |
+| Unit test | Postgres Testcontainer | 1 : 0 | Unit tests use the fake repository and clock and never start a container. |
+| Scenario | app, client, clock | 1 : 1 each | Each scenario gets one FastAPI app, one TestClient and one FixedClock bound to that scenario's own container; steps share only those fixtures. |
+| Testcontainer | database and tables | 1 : 1 : 4 | Each container has one fresh Postgres database with four tables (three domain tables plus alembic\_version), starts with zero application rows and is disposed with its scenario. |
+| Feature file | pytest runner | 1 : 1 | Each feature file has exactly one `scenarios(...)` runner module. One step-definition module may serve 1..N feature files; `approve_release_steps` serves two. |
+| Evidence folder | files | 1 : 3 | `docs/evidence/maximo-contracts-lab/` holds EVIDENCE\_REPORT.md, OFFICIAL\_DOC\_VERIFICATION.md and features/purchase\_contracts\_guardrails.feature. |
+| Lab feature | lab scenarios | 1 : 79 | The copied lab feature is evidence only; it has 79 scenarios and is never executed as the service suite. |
+| Evidence report | flowcharts | 1 : 22 | The report contains exactly 22 flowcharts F01–F22; every scenario ID appears under exactly one flowchart. |
+| Flowchart comparison document | report flowcharts | 1 document per slice : 22 rows | The slice 1 comparison has exactly one row for each F01–F22, each marked Match, Deliberate difference or Not applicable. |
+| OpenSpec change | planning artifacts | 1 : 7 authored artifacts | One change `contract-release-service` has one proposal, one design, one tasks file and four capability spec files (`.openspec.yaml` is tool metadata); its five task headings map 1 : 1 to five integration branches. |
+
 ## Acceptance scenarios and open items
 
 The Gherkin blocks below are the acceptance scenarios. Each block is ready to copy into the file named in its heading under `tests/integration/features/`, then translated into step definitions in `tests/integration/features/steps/`. Steps use the business wording of `approve_release.feature`: they drive the JSON API through the HTTP client, and read Postgres directly only for amounts, audit rows, schema and role assertions that the API does not expose.

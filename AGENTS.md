@@ -26,6 +26,7 @@ Project-specific rules for the contract release service. Generic engineering pra
 - Each use case is one module (`create_contract.py`, `create_release.py`, `approve_release.py`) owning its Pydantic command, thin handler and FastAPI endpoint. `dependencies.py` is the composition root.
 - `features/contracts/repository.py` defines `ContractRepository`; `database/repository.py` is its only SQL implementation. All contract row locking goes through `get_for_update`. No base handler or base repository.
 - `database/tables.py` maps the plain dataclasses with SQLAlchemy imperative mapping; `migrations/versions/0001_slice1_schema.py` owns DDL, unique indexes and `app_role` grants. The app connects as `app_role` through `DATABASE_URL`; Alembic runs as the owner through `MIGRATION_DATABASE_URL`.
+- Object multiplicities are part of the contract in the spec section `Object cardinalities`: domain, database rows, runtime transactions, features, scenarios, Testcontainers and evidence flowcharts. Update that table before changing a relationship; database constraints, handler rules and fixture scopes enforce it.
 
 ## Behaviour Scenarios and Step Definitions
 

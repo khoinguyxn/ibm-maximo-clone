@@ -44,6 +44,10 @@ Every write to a contract's money takes the contract row lock. Approval first re
 
 The integration concurrency tests call the real handlers through separate sessions in two threads against real Postgres. The fake repository cannot prove locking.
 
+### Object cardinalities are part of the contract
+
+The canonical spec section `Object cardinalities` lists every multiplicity the design must preserve: 1 Contract to 0..N Releases, 1 Release to 1..3 audit events across both slices, 1 accepted mutating request to 1 transaction and 1 audit event, 1 BDD scenario or integration test item to 1 fresh Postgres Testcontainer, 1 Testcontainer to 1 database with 4 tables, 1 feature file to 1 pytest-bdd runner, and 1 evidence report to 22 flowcharts. Migrations and checks enforce the data cardinalities, handler transactions enforce the write cardinalities, and function-scoped fixtures enforce the test isolation cardinalities.
+
 ### Money, timestamps and errors
 
 Amounts are `Decimal` in đồng units, stored as `numeric(12,2)`. Pydantic accepts a JSON number or plain decimal string and rejects negative, over-precision or over-range values. `common/money.py` holds one deterministic vi-VN formatter (dot grouping, comma decimals, two digits, space plus `₫`, leading minus); Python's process-global `locale` module and a JS-style locale library were rejected because they are platform-dependent, not thread-safe or would make the exact VND two-decimal format uncertain. Responses and messages call the same formatter.
