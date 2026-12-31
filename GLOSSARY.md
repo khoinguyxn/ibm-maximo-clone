@@ -47,4 +47,4 @@ A per-**Contract** sequence number that identifies a **Release** within that con
 _Avoid_: PO number, release id
 
 **Audit event**:
-An append-only record of an accepted change to a **Contract** or **Release**, giving the actor, the action, the statuses before and after, and the time.
+An append-only record of an accepted change to a **Contract** or **Release**, giving the action, the statuses before and after, and the time. Slice 1 records no actor.

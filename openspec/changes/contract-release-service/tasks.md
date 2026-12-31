@@ -19,7 +19,7 @@
 
 ## 4. Slice 1 Use Cases
 
-- [ ] 4.1 Implement `create_contract` command validation, handler, endpoint, response serialization and audit write; verify unit and integration tests for 201 object, type/create_release lock, limits, offsets, UTC window, vi-VN money, optional X-User and no `details` row pass
+- [ ] 4.1 Implement `create_contract` command validation, handler, endpoint, response serialization and audit write; verify unit and integration tests for 201 object, type/create_release lock, limits, offsets, UTC window, vi-VN money and no actor or `details` row pass
 - [ ] 4.2 Implement `create_release` command validation, handler, endpoint and audit write; verify unit and integration tests for release numbering, amount validation, check order (`NOT_FOUND`, `BMXAA0767E`, `BMXAA0775E`, `RELEASE_NOT_ALLOWED`), active boundaries and audit rows pass
 - [ ] 4.3 Author `tests/integration/features/approve_release.feature` with the seven scenarios and implement `approve_release` command, handler, endpoint, response and audit write; verify the seven BDD scenarios and handler unit tests (cap before maximum, hard maximum, exceedable warning and confirmation, waiting releases do not consume, expiry not rechecked, status conflicts) pass
 - [ ] 4.4 Verify audit failure rolls back the change: add the forced-audit-failure integration test and confirm no contract or release row remains

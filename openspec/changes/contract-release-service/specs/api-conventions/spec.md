@@ -82,7 +82,7 @@ An unexpected exception SHALL return HTTP 500 with the shared error body and `co
 
 ### Requirement: Slice 1 POST endpoints require no authentication
 
-In slice 1 the service SHALL accept every POST endpoint call without authentication headers or cookies. No request is rejected for a missing, blank or arbitrary `X-User` header.
+In slice 1 the service SHALL accept every POST endpoint call without authentication headers, cookies or any user header. It SHALL NOT read or require `X-User` or any other actor field.
 
 #### Scenario: Open POST without any header
 

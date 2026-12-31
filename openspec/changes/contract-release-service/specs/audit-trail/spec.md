@@ -28,33 +28,19 @@ Each accepted contract create, release create and release approval SHALL write o
 - **WHEN** each approval call is made
 - **THEN** neither call adds an `audit_event` row and neither release changes status
 
-### Requirement: changed_by comes from the optional X-User header
+### Requirement: Slice 1 audit rows have no actor or details
 
-The service SHALL record `changed_by` verbatim from a non-empty `X-User` request header. When the header is absent or blank, `changed_by` SHALL be NULL. No request SHALL be rejected because `X-User` is missing or blank.
+The `audit_event` table in slice 1 SHALL contain only `id`, `entity_type`, `entity_id`, `action`, `old_status`, `new_status`, `occurred_at` and `utc_offset`. It SHALL NOT have a `changed_by`, actor or `details` column, and the service SHALL NOT read any user header. Actor recording and creation snapshots are deferred to later tickets.
 
-#### Scenario: Non-empty X-User is recorded verbatim
-
-- **WHEN** a create-contract request sends `X-User: alice@example.com`
-- **THEN** the audit event's `changed_by` is `alice@example.com`
-
-#### Scenario: Missing header records NULL
-
-- **WHEN** a create-contract request sends no `X-User` header
-- **THEN** the response is 201 and the audit event's `changed_by` is NULL
-
-#### Scenario: Blank header records NULL
-
-- **WHEN** a create-contract request sends `X-User` with an empty value
-- **THEN** the response is 201 and the audit event's `changed_by` is NULL
-
-### Requirement: Slice 1 audit rows have no details
-
-The `audit_event` table in slice 1 SHALL contain only `id`, `entity_type`, `entity_id`, `action`, `old_status`, `new_status`, `changed_by`, `occurred_at` and `utc_offset`. It SHALL NOT have a `details` column. Creation snapshots and confirmed overrun amounts are deferred to a later audit event details table.
-
-#### Scenario: Audit rows carry only who, what and when
+#### Scenario: Audit rows carry only what and when
 
 - **WHEN** the slice 1 schema is inspected
-- **THEN** `audit_event` has no `details` column and its columns are limited to the listed fields
+- **THEN** `audit_event` has exactly the eight listed columns and no `changed_by`, actor or `details` column
+
+#### Scenario: No user header is required or read
+
+- **WHEN** a client posts a valid create-contract request with no user header, or with an arbitrary `X-User` header
+- **THEN** the response is 201 and the audit row contains only the eight listed fields
 
 ### Requirement: The application role cannot change or delete audit events
 

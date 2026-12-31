@@ -14,14 +14,14 @@
 
 - Python is pinned to **3.15.0** in `.python-version`; `pyproject.toml` declares `requires-python = ">=3.15.0,<3.16"`; `uv.lock` is committed.
 - Slice 1 only: `POST /contracts`, `POST /contracts/{id}/releases`, `POST /releases/{id}/approve`, plus their audit events. No UI, dashboard, cancel, costs, idempotency keys, authentication, expiry recheck at approval, history view, audit details table, revisions, receipts, invoices, PRs or Maximo REST behaviour.
-- API only. All POST endpoints are open; `X-User` is optional, non-empty values are recorded verbatim as `changed_by`, absent or whitespace-only values become NULL.
+- API only. All POST endpoints are open; slice 1 has no authentication and reads no user header. Requests carry no actor.
 - Money is `Decimal` in đồng units, never float, zero or more, at most two decimal places, maximum `9,999,999,999.99`. Request money is a JSON number or plain decimal string such as `500.00`. Response and message money uses vi-VN format: dot thousands, comma decimals, two digits, space plus `₫`, leading minus for negatives (`500000.00` -> `"500.000,00 ₫"`, `-50` -> `"-50,00 ₫"`, `0` -> `"0,00 ₫"`).
 - `start_at` and `end_at` are ISO 8601 date-times with explicit equal offsets in whole minutes; the shared offset becomes `utc_offset`; both are stored in UTC; `end_at > start_at`; `end_at` is exclusive; active means `start_at <= now < end_at`. Response timestamps are UTC ISO 8601 ending in `Z`.
 - Contract status is `APPR` only in slice 1. Release statuses are `WAPPR`, `APPR`, `CAN`. `contracts.id` is the only contract key and public contract reference. Unique indexes: primary keys on `contracts.id` and `releases.id`, plus unique `(contract_id, release_no)`. `release_no` starts at 1 per contract and is assigned under the contract row lock.
 - Approval order after locking: release still `WAPPR` (`409 NOT_WAITING`) -> `pretax_amount <= max_release_amount` (`422 BMXAA3231E`) -> `committed + pretax_amount <= max_amount` (pass) -> if over: `can_exceed` false gives `422 BMXAA3229E`, true and not confirmed gives `409 BMXAA0724W`, confirmed proceeds -> set `APPR` and `approved_at`. Check the release cap before the contract maximum (D1) and keep the cap on exceedable contracts (D2). No contract date check at approval (R9).
 - Create-release check order after request validation: contract lookup `404 NOT_FOUND` -> not started `422 BMXAA0767E` -> expired `422 BMXAA0775E` -> `create_release` false `422 RELEASE_NOT_ALLOWED` -> create.
 - Every error returns `{"code": "...", "message": "..."}`. Codes: `NOT_FOUND` 404, `INVALID_INPUT` 422, `NOT_WAITING` 409, `ALREADY_CANCELLED` 409 (slice 2), `INTERNAL_ERROR` 500, plus `BMXAA0775E`, `BMXAA0767E`, `BMXAA3231E`, `BMXAA3229E`, `BMXAA0724W`, `RELEASE_NOT_ALLOWED`. `message` is descriptive and is not exact-match tested.
-- `audit_event` columns in slice 1 are exactly `id, entity_type, entity_id, action, old_status, new_status, changed_by, occurred_at, utc_offset`; no `details`. Accepted create contract, create release and approve write one row each in the same transaction. Rejected requests and `BMXAA0724W` warnings write none. The application role (`app_role`) has only `SELECT, INSERT` on `audit_event`, no `DELETE` on contracts or releases; migrations run as the owner role through `MIGRATION_DATABASE_URL`; the app connects through `DATABASE_URL`.
+- `audit_event` columns in slice 1 are exactly `id, entity_type, entity_id, action, old_status, new_status, occurred_at, utc_offset`; no `changed_by`, actor or `details`. Accepted create contract, create release and approve write one row each in the same transaction. Rejected requests and `BMXAA0724W` warnings write none. The application role (`app_role`) has only `SELECT, INSERT` on `audit_event`, no `DELETE` on contracts or releases; migrations run as the owner role through `MIGRATION_DATABASE_URL`; the app connects through `DATABASE_URL`.
 - The `Contract` aggregate in `contract.py` imports no FastAPI, SQLAlchemy, Pydantic or `app.database`. Handlers depend on the `ContractRepository` Protocol, never on SQLAlchemy. One use case per module; no base handler or base repository.
 - Quality gate: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports`, `uv run pytest`. Docker is required for Testcontainers integration tests. Every task ends with a commit.
 - Before requesting merge, produce a flowchart derived from the implemented code and compare it with F01–F22 in `C:\Users\KHOI-NGUYEN\Documents\MaximoContractsLab\EVIDENCE_REPORT.md` §13 in `docs/verification/slice-1-flowchart-comparison.md`.
@@ -31,7 +31,7 @@
 1. **Amount ceiling and overflow** — a user entering the largest allowed amount or more expects the ceiling stored cleanly and anything above it rejected as 422 `INVALID_INPUT`, never a database overflow 500. Tests `test_create_contract_accepts_contract_money_ceiling_and_rejects_above` (Task 7) and `test_create_release_accepts_contract_money_ceiling_and_rejects_above` (Task 8) pin `9,999,999,999.99` accepted and `10,000,000,000.00` rejected.
 2. **Time-zone offsets beyond whole hours** — a user in a half-hour zone expects `+05:30` to work while an offset with seconds is rejected. Test `test_create_contract_accepts_half_hour_offset_and_rejects_offset_with_seconds` (Task 7) pins `utc_offset` 330 for `+05:30` and 422 for `+05:30:30`.
 3. **Approve request body variants** — a client sending no body or `{}` should get the default `confirm_overrun: false`, while malformed JSON or a non-boolean `confirm_overrun` should get 422 `INVALID_INPUT`, not 500. Tests in `test_approve_release_request_edge_cases` (Task 9) pin all four.
-4. **Whitespace in `X-User`** — a whitespace-only header should mean an unknown actor (NULL), while a real value with surrounding spaces is kept verbatim. Tests `test_changed_by_whitespace_only_is_null_and_nonblank_is_verbatim` (Task 7) pin both.
+4. **Confirmation must not bypass a hard maximum** — a client sending `confirm_overrun: true` on a non-exceedable contract that would exceed the maximum expects 422 `BMXAA3229E` and a release that stays WAPPR, not approval. Test `test_confirm_overrun_true_does_not_bypass_hard_maximum` (Task 9) pins it.
 5. **Enum case and typos** — a client sending `"blanket"` or `"UNKNOWN"` for `type` expects 422 `INVALID_INPUT`, not silent coercion. Test `test_create_contract_rejects_unknown_or_wrong_case_type` (Task 7) pins both.
 
 ---
@@ -163,7 +163,7 @@ git commit -m "test: author slice 1 acceptance feature and scaffold python 3.15 
   - `Result[T, E]` with `ok(value)`, `err(error)`, `is_ok`, `value`, `error`.
   - `@dataclass(frozen=True, slots=True) Error(code: str, message: str, http_status: int)`.
   - `Clock` Protocol with `now() -> datetime`; `SystemClock.now()` returns timezone-aware UTC.
-  - `AuditEvent(entity_type, entity_id, action, old_status, new_status, changed_by, occurred_at, utc_offset)` frozen dataclass. `entity_type` is `"contract"` or `"release"`, `action` is `"CREATE"` or `"STATUS_CHANGE"`.
+  - `AuditEvent(entity_type, entity_id, action, old_status, new_status, occurred_at, utc_offset)` frozen dataclass. `entity_type` is `"contract"` or `"release"`, `action` is `"CREATE"` or `"STATUS_CHANGE"`.
   - `format_money(amount: Decimal) -> str`, `validate_money(value: Decimal) -> Decimal`, `format_timestamp(dt: datetime) -> str`.
   - `logged(method)` decorator that logs handler rejections with code and status and returns the result unchanged.
 
@@ -351,7 +351,7 @@ def test_schema_tables_columns_and_indexes(owner_engine) -> None:
     assert {"contracts", "releases", "audit_event"} <= set(insp.get_table_names())
     audit_columns = {c["name"] for c in insp.get_columns("audit_event")}
     assert audit_columns == {"id", "entity_type", "entity_id", "action", "old_status",
-                             "new_status", "changed_by", "occurred_at", "utc_offset"}
+                             "new_status", "occurred_at", "utc_offset"}
     assert "details" not in audit_columns
     unique_release_indexes = [i for i in insp.get_indexes("releases")
                               if i["unique"] and i["column_names"] == ["contract_id", "release_no"]]
@@ -371,7 +371,7 @@ Table definitions:
 
 - `contracts`: `id BigInteger Identity() primary key`; `type String(16) not null`; `status String(16) not null`; `create_release Boolean not null`; `max_amount Numeric(12,2) not null`; `max_release_amount Numeric(12,2) not null`; `can_exceed Boolean not null`; `start_at DateTime(timezone=True) not null`; `end_at DateTime(timezone=True) not null`; `utc_offset SmallInteger not null`. Checks: non-negative amounts, `end_at > start_at`, type/create_release lock (`BLANKET` true, `PRICE` false, `PURCHASE` either), status `APPR`. Map type via `Enum(ContractType, native_enum=False, length=16)` so loaded values are enums.
 - `releases`: `id BigInteger Identity() primary key`; `contract_id BigInteger ForeignKey("contracts.id") not null`; `release_no Integer not null`; `pretax_amount Numeric(12,2) not null`; `tax Numeric(12,2) not null`; `status String(16) not null`; `created_at DateTime(timezone=True) not null`; `approved_at DateTime(timezone=True) null`. Check status in `WAPPR, APPR, CAN`, non-negative amounts, and create `Index("ux_releases_contract_id_release_no", "contract_id", "release_no", unique=True)`.
-- `audit_event`: exactly the nine columns in Global Constraints (`id` Identity primary key, `changed_by` nullable `Text`, `occurred_at` timestamptz, `utc_offset` SmallInteger, the rest not null), checks entity_type and action values, index on `(entity_type, entity_id)`. No `details`.
+- `audit_event`: exactly the eight columns in Global Constraints (`id` Identity primary key, `old_status` nullable, `occurred_at` timestamptz, `utc_offset` SmallInteger, the rest not null), checks entity_type and action values, index on `(entity_type, entity_id)`. No `changed_by`, actor or `details`.
 
 The Alembic revision mirrors these with `op.create_table`/`op.create_index` and then executes raw SQL:
 
@@ -462,8 +462,8 @@ git commit -m "feat: add SQL contract repository with row locking"
   - `CreateContractCommand` Pydantic model with fields `type`, `create_release`, `max_amount`, `max_release_amount`, `can_exceed`, `start_at`, `end_at`; property `utc_offset_minutes`.
   - `ContractResponse` with fields `id`, `type`, `status`, `create_release`, `max_amount`, `max_release_amount`, `can_exceed`, `start_at`, `end_at`, `utc_offset`, and `from_domain(contract)`.
   - `ReleaseResponse` with `id`, `contract_id`, `release_no`, `pretax_amount`, `tax`, `status`, `created_at`, `approved_at`, and `from_domain(release)`.
-  - `CreateContractHandler(repository, clock)` with `handle(command, *, changed_by: str | None = None) -> Result[Contract, Error]`.
-  - `POST /contracts` returning 201 `ContractResponse` or an error `JSONResponse`; `X-User` optional header.
+  - `CreateContractHandler(repository, clock)` with `handle(command) -> Result[Contract, Error]`.
+  - `POST /contracts` returning 201 `ContractResponse` or an error `JSONResponse`; no user header is declared or read.
   - dependencies `get_session`, `get_contract_repository`, `get_clock`, `get_create_contract_handler`.
   - `tests/unit/fakes.py`: `FixedClock` (mutable `now()` value, defaults to a UTC aware datetime) and `FakeContractRepository` implementing `ContractRepository` with in-memory `contracts`, `audit_events`, `committed` flag, id counters, and the same method names as the Protocol.
   - `tests/integration/conftest.py` additional fixtures: `clock` (a `FixedClock`), `app` (`create_app(database_url=app_url, clock=clock)`) and `client` (`TestClient(app)`).
@@ -471,7 +471,7 @@ git commit -m "feat: add SQL contract repository with row locking"
 
 - [ ] **Step 1: Write failing handler and integration tests**
 
-`tests/unit/test_create_contract_handler.py` asserts the handler creates a contract with status APPR, calls `add_contract`, writes one contract CREATE audit event with new status APPR and NULL old status, sets `changed_by` from the argument, and calls `commit`. A handler with a failing audit insert does not commit and propagates the error.
+`tests/unit/test_create_contract_handler.py` asserts the handler creates a contract with status APPR, calls `add_contract`, writes one contract CREATE audit event with new status APPR and NULL old status, and calls `commit`. A handler with a failing audit insert does not commit and propagates the error.
 
 `tests/integration/test_create_contract.py` covers:
 
@@ -482,8 +482,8 @@ git commit -m "feat: add SQL contract repository with row locking"
 - `test_create_contract_rejects_bad_window`: naive start_at, +07:00 vs +00:00 mismatch, end equal to start, end before start -> 422 `INVALID_INPUT`.
 - `test_create_contract_accepts_half_hour_offset_and_rejects_offset_with_seconds`: `+05:30` accepted with `utc_offset` 330; `+05:30:30` -> 422 `INVALID_INPUT`.
 - `test_create_contract_rejects_unknown_or_wrong_case_type`: `"blanket"` and `"UNKNOWN"` -> 422 `INVALID_INPUT`.
-- `test_create_contract_writes_audit_event`: row entity_type `contract`, entity_id id, action `CREATE`, old_status NULL, new_status `APPR`, occurred_at clock UTC, utc_offset 420, changed_by from `X-User`.
-- `test_changed_by_whitespace_only_is_null_and_nonblank_is_verbatim`: absent, `""`, `"   "` -> NULL `changed_by`; `" alice "` -> `" alice "`. All requests succeed 201.
+- `test_create_contract_writes_audit_event`: row entity_type `contract`, entity_id id, action `CREATE`, old_status NULL, new_status `APPR`, occurred_at clock UTC, utc_offset 420, and no actor field.
+- `test_create_contract_ignores_x_user_header`: a request with `X-User: alice` still returns 201 and its audit row has the eight slice 1 fields only.
 - `test_create_contract_audit_list_has_no_details_column`: schema query already covered in Task 5; here read an event row and assert columns are the nine.
 
 - [ ] **Step 2: Run to verify failure**
@@ -495,9 +495,9 @@ Expected: FAIL because the command, handler, endpoint, schemas and dependencies 
 
 Validation in `CreateContractCommand`: money fields call `validate_money`; `model_validator` enforces `create_release` lock (`BLANKET` true, `PRICE` false, `PURCHASE` either), explicit equal offsets in whole minutes, and `end_at > start_at`. `utc_offset_minutes` is `int(start_at.utcoffset().total_seconds() // 60)`.
 
-Handler stores `start_at`/`end_at` converted to UTC, status `APPR`, calls `add_contract`, writes `AuditEvent(entity_type="contract", entity_id=contract.id, action="CREATE", old_status=None, new_status="APPR", changed_by=changed_by, occurred_at=now, utc_offset=contract.utc_offset)`, then `commit()` and returns `Result.ok(contract)`. Never commit on error. `@logged` wraps `handle`.
+Handler stores `start_at`/`end_at` converted to UTC, status `APPR`, calls `add_contract`, writes `AuditEvent(entity_type="contract", entity_id=contract.id, action="CREATE", old_status=None, new_status="APPR", occurred_at=now, utc_offset=contract.utc_offset)`, then `commit()` and returns `Result.ok(contract)`. Never commit on error. `@logged` wraps `handle`.
 
-Endpoint reads `Header(default=None, alias="X-User")`, maps `None`, `""` and whitespace-only to None while keeping non-blank values verbatim, calls the handler and returns `error_response(result.error)` or `ContractResponse.from_domain(result.value)`. `dependencies.py` yields a `Session` from `request.app.state.session_factory` (rollback on exception), builds `SqlContractRepository` and `SystemClock`/app clock. Register `create_contract.router` in `create_app`.
+Endpoint calls the handler with the body only and returns `error_response(result.error)` or `ContractResponse.from_domain(result.value)`. `dependencies.py` yields a `Session` from `request.app.state.session_factory` (rollback on exception), builds `SqlContractRepository` and `SystemClock`/app clock. Register `create_contract.router` in `create_app`.
 
 - [ ] **Step 4: Run the tests**
 
@@ -523,13 +523,13 @@ git commit -m "feat: add create contract endpoint and audit"
 - Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response`, `logged`, helpers from Task 7.
 - Produces:
   - `CreateReleaseCommand` with required `pretax_amount`, `tax` validated by `validate_money`.
-  - `CreateReleaseHandler(repository, clock)` with `handle(contract_id: int, command: CreateReleaseCommand, *, changed_by: str | None = None) -> Result[Release, Error]`.
+  - `CreateReleaseHandler(repository, clock)` with `handle(contract_id: int, command: CreateReleaseCommand) -> Result[Release, Error]`.
   - `POST /contracts/{contract_id}/releases` returning 201 `ReleaseResponse` or error `JSONResponse`.
   - dependency `get_create_release_handler`.
 
 - [ ] **Step 1: Write failing handler and integration tests**
 
-`tests/unit/test_create_release_handler.py`: unknown contract -> `NOT_FOUND` 404, no audit, no commit; not started/expired/disabled -> domain errors, no add, no audit, no commit; active success -> `add_release`, one release CREATE audit event (old NULL, new WAPPR, entity release, changed_by), `commit`; release_no/status from domain.
+`tests/unit/test_create_release_handler.py`: unknown contract -> `NOT_FOUND` 404, no audit, no commit; not started/expired/disabled -> domain errors, no add, no audit, no commit; active success -> `add_release`, one release CREATE audit event (old NULL, new WAPPR, entity release), `commit`; release_no/status from domain.
 
 `tests/integration/test_create_release.py` covers:
 
@@ -538,7 +538,7 @@ git commit -m "feat: add create contract endpoint and audit"
 - `test_create_release_accepts_contract_money_ceiling_and_rejects_above`: as Review Focus.
 - `test_create_release_check_order`: unknown contract 404 `NOT_FOUND`; future start 422 `BMXAA0767E`; expired 422 `BMXAA0775E`; active PRICE (create_release false) 422 `RELEASE_NOT_ALLOWED`; expired PRICE 422 `BMXAA0775E`.
 - `test_create_release_active_window_boundaries`: clock at `start_at` allowed; clock at `end_at` rejected `BMXAA0775E`.
-- `test_create_release_writes_audit_event`: row entity release, CREATE, NULL to WAPPR, changed_by from `X-User`, occurred_at clock, utc_offset contract offset.
+- `test_create_release_writes_audit_event`: row entity release, CREATE, NULL to WAPPR, occurred_at clock, utc_offset contract offset, and no actor field.
 
 - [ ] **Step 2: Run to verify failure**
 
@@ -547,7 +547,7 @@ Expected: FAIL because the module, handler and route do not exist.
 
 - [ ] **Step 3: Implement the use case and wire it**
 
-Handler: `now = clock.now().astimezone(UTC)`; `contract = repository.get_for_update(contract_id)`; if None return `contract_not_found`; `result = contract.create_release(now=now, pretax_amount=command.pretax_amount, tax=command.tax)`; if error return it; `release = repository.add_release(result.value)`; add `AuditEvent(entity_type="release", entity_id=release.id, action="CREATE", old_status=None, new_status="WAPPR", changed_by=changed_by, occurred_at=now, utc_offset=contract.utc_offset)`; `commit()`; return ok(release). Wrap `handle` in `@logged`. Endpoint returns 201 `ReleaseResponse.from_domain`. Register router.
+Handler: `now = clock.now().astimezone(UTC)`; `contract = repository.get_for_update(contract_id)`; if None return `contract_not_found`; `result = contract.create_release(now=now, pretax_amount=command.pretax_amount, tax=command.tax)`; if error return it; `release = repository.add_release(result.value)`; add `AuditEvent(entity_type="release", entity_id=release.id, action="CREATE", old_status=None, new_status="WAPPR", occurred_at=now, utc_offset=contract.utc_offset)`; `commit()`; return ok(release). Wrap `handle` in `@logged`. Endpoint returns 201 `ReleaseResponse.from_domain`. Register router.
 
 - [ ] **Step 4: Run the tests**
 
@@ -573,7 +573,7 @@ git commit -m "feat: add create release endpoint and audit"
 - Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response`, `logged`, helpers.
 - Produces:
   - `ApproveReleaseCommand` with `confirm_overrun: bool = False`.
-  - `ApproveReleaseHandler(repository, clock)` with `handle(release_id: int, command: ApproveReleaseCommand, *, changed_by: str | None = None) -> Result[Release, Error]`.
+  - `ApproveReleaseHandler(repository, clock)` with `handle(release_id: int, command: ApproveReleaseCommand) -> Result[Release, Error]`.
   - `POST /releases/{release_id}/approve` accepting a JSON body optionally; missing body or `{}` means `confirm_overrun: false`; returns 200 `ReleaseResponse` or error `JSONResponse`.
   - dependency `get_approve_release_handler`.
 
@@ -588,7 +588,7 @@ Expected: FAIL because the approve route does not exist.
 
 - [ ] **Step 2: Write failing handler and API edge tests**
 
-`tests/unit/test_approve_release_handler.py` asserts: unknown release -> `NOT_FOUND` 404, no commit; domain rejection/warning returns the error and calls no `update_release`, no `add_audit_event`, no `commit`; success calls `update_release`, writes one release `STATUS_CHANGE` audit row (`old_status="WAPPR"`, `new_status="APPR"`, entity release, occurred_at clock, utc_offset contract offset, changed_by), commits, returns APPR with `approved_at == now`; `@logged` logs rejections.
+`tests/unit/test_approve_release_handler.py` asserts: unknown release -> `NOT_FOUND` 404, no commit; domain rejection/warning returns the error and calls no `update_release`, no `add_audit_event`, no `commit`; success calls `update_release`, writes one release `STATUS_CHANGE` audit row (`old_status="WAPPR"`, `new_status="APPR"`, entity release, occurred_at clock, utc_offset contract offset), commits, returns APPR with `approved_at == now`; `@logged` logs rejections.
 
 `tests/integration/test_approve_release_api.py` covers:
 
@@ -596,7 +596,8 @@ Expected: FAIL because the approve route does not exist.
 - `test_approving_twice_returns_not_waiting`: first approval 200 APPR, second 409 `NOT_WAITING`; approved_at unchanged.
 - `test_unknown_release_approval_returns_not_found`: 404 `NOT_FOUND`.
 - `test_approval_writes_status_change_audit_and_warning_writes_none`: success adds one STATUS_CHANGE row; a `BMXAA0724W` warning adds none; another rejected approval adds none.
-- `test_approve_message_uses_vi_money_and_changed_by`: `X-User` stored verbatim; over-cap message names vi-VN amounts.
+- `test_approve_message_uses_vi_money`: over-cap message names vi-VN amounts.
+- `test_confirm_overrun_true_does_not_bypass_hard_maximum`: a non-exceedable over-max approval with `{"confirm_overrun": true}` returns 422 `BMXAA3229E` and the release stays WAPPR.
 
 Run: `uv run pytest tests/unit/test_approve_release_handler.py tests/integration/test_approve_release_api.py -v`
 Expected: FAIL.
@@ -618,7 +619,7 @@ if result.error is not None:
     return result
 release = result.value
 repository.update_release(release)
-repository.add_audit_event(AuditEvent(entity_type="release", entity_id=release.id, action="STATUS_CHANGE", old_status="WAPPR", new_status="APPR", changed_by=changed_by, occurred_at=now, utc_offset=contract.utc_offset))
+repository.add_audit_event(AuditEvent(entity_type="release", entity_id=release.id, action="STATUS_CHANGE", old_status="WAPPR", new_status="APPR", occurred_at=now, utc_offset=contract.utc_offset))
 repository.commit()
 return Result.ok(release)
 ```
@@ -718,8 +719,8 @@ git commit -m "test: verify contract row lock under concurrent requests"
 
 Create an engine from `app_url` and use `sqlalchemy.text`:
 
-- `test_app_role_cannot_update_or_delete_audit_event`: insert one audit row via owner connection or API; with the app-role engine, `UPDATE audit_event SET changed_by='x'` and `DELETE FROM audit_event` each raise `ProgrammingError` matching `permission denied`; the row remains.
-- `test_app_role_can_insert_and_select_audit_event`: with the app-role engine, `INSERT INTO audit_event (entity_type, entity_id, action, old_status, new_status, changed_by, occurred_at, utc_offset) VALUES ('contract', 1, 'CREATE', NULL, 'APPR', NULL, now(), 420)` succeeds and a matching `SELECT` returns it.
+- `test_app_role_cannot_update_or_delete_audit_event`: insert one audit row via owner connection or API; with the app-role engine, `UPDATE audit_event SET new_status='APPR'` and `DELETE FROM audit_event` each raise `ProgrammingError` matching `permission denied`; the row remains.
+- `test_app_role_can_insert_and_select_audit_event`: with the app-role engine, `INSERT INTO audit_event (entity_type, entity_id, action, old_status, new_status, occurred_at, utc_offset) VALUES ('contract', 1, 'CREATE', NULL, 'APPR', now(), 420)` succeeds and a matching `SELECT` returns it.
 - `test_app_role_cannot_delete_contracts_or_releases`: run `DELETE FROM contracts` and `DELETE FROM releases` as app role; both raise `ProgrammingError` matching `permission denied`.
 
 Run: `uv run pytest tests/integration/test_audit_role.py -v`

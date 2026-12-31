@@ -15,7 +15,7 @@ Build one service that approves release POs against a contract without breaking 
 | Contract costs | 2 | Committed, uncommitted and remaining amounts |
 | Expiry recheck at approval | Later | Ticket: reject approval after expiry, closing the R9 gap that slice 1 copies from Maximo |
 | Idempotency keys | Later | Ticket: honour Idempotency-Key on create release and create contract, before any client retries on its own |
-| Authentication | Later | Ticket: replace the X-User header with a verified user, so the audit trail can be trusted |
+| Authentication | Later | Ticket: add a verified user and record `changed_by` on audit events, so the audit trail can show who acted |
 | History view | Later | Ticket: an endpoint that returns a contract’s audit events |
 | Audit event details table | Later | Ticket: separate detail table for creation snapshots and the confirmed overrun amount |
 
@@ -219,7 +219,7 @@ An overrun on an exceedable contract is a two-step call. The first request retur
 
 Money is formatted for the Vietnamese locale (vi-VN) in every response and human-readable message: dot thousands separators, comma as decimal separator, exactly two fraction digits, then a space and `₫`; negative values take a leading minus sign. Examples: `500000.00` becomes `"500.000,00 ₫"`, `-50` becomes `"-50,00 ₫"`, and zero becomes `"0,00 ₫"`. The locale is fixed to vi-VN in slice 1; there is no locale-selection header. Stored and computed values remain `Decimal` in đồng units; only the JSON output is formatted. Timestamps are UTC ISO 8601 strings ending in `Z` (for example `2026-12-31T17:00:00Z`); `utc_offset` is an integer number of minutes.
 
-Slice 1 has no authentication. All POST endpoints are open to anyone. `X-User` is optional: a non-empty value is recorded verbatim as `changed_by`, and when the header is absent or blank `changed_by` is NULL. Authentication later replaces the header with a verified user.
+Slice 1 has no authentication and no user header. All POST endpoints are open to anyone, and requests carry no actor. The later Authentication ticket adds a verified user and actor recording.
 
 ## Approval transaction and concurrency
 
@@ -261,7 +261,7 @@ Creating a release takes the same lock, so two requests cannot get the same `rel
 
 ## Auditability
 
-Every accepted change to a contract or release leaves a record of who, what and when, written in the same transaction as the change. Maximo itself [tracks status changes by default and offers e-audit](https://www.ibm.com/support/pages/node/1134483) for other attributes.
+Every accepted change to a contract or release leaves a record of what happened and when, written in the same transaction as the change. Maximo itself [tracks status changes by default and offers e-audit](https://www.ibm.com/support/pages/node/1134483) for other attributes.
 
 One append-only table, `audit_event`, covers both slices:
 
@@ -271,7 +271,6 @@ One append-only table, `audit_event`, covers both slices:
 | entity\_type, entity\_id | `contract` or `release`, and that row’s primary key (`contracts.id` or `releases.id`) |
 | action | CREATE, STATUS\_CHANGE |
 | old\_status, new\_status | old\_status is NULL on creation |
-| changed\_by | Optional `X-User` value from the request; NULL when the header is absent or blank |
 | occurred\_at, utc\_offset | UTC timestamp from the clock, plus the contract’s offset in minutes |
 
 Accepted changes write these rows:
@@ -281,14 +280,14 @@ Accepted changes write these rows:
 - Approving a release: entity\_type `release`, action STATUS\_CHANGE, WAPPR to APPR.
 - Cancelling a release (slice 2): entity\_type `release`, action STATUS\_CHANGE, the release’s previous status to CAN.
 
-Slice 1 keeps no `details` column. Creation snapshots and the confirmed overrun amount are deferred to the later ticket “Audit event details table”, which adds a separate detail table like Maximo ContractStatus or POStatus rather than columns or jsonb on `audit_event`.
+Slice 1 keeps no actor and no `details` column. There is no `changed_by`, `details` or other extra field. Creation snapshots and the confirmed overrun amount are deferred to the later ticket “Audit event details table”, which adds a separate detail table like Maximo ContractStatus or POStatus rather than columns or jsonb on `audit_event`.
 
 - If the audit write fails, the change rolls back.
 - The application’s database role may only `INSERT` and `SELECT` on `audit_event`. Migrations run as a different role.
 - Contracts and releases are never deleted; a cancelled release stays visible. The application role has no DELETE privilege on them.
 - Rejected requests change nothing, so they go to the application log, not this table. A 409 BMXAA0724W warning writes nothing.
 
-**Known limit:** until authentication exists, `changed_by` comes from an optional, unverified `X-User` header or is NULL. The trail shows what happened, but cannot prove who did it.
+**Known limit:** slice 1 records no actor. It has no authentication and reads no user header, so the trail shows what happened and when, but not who did it. The later Authentication ticket adds a verified user and a `changed_by` field on audit events.
 
 ## Acceptance tests and open items
 

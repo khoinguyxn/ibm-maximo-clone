@@ -9,7 +9,7 @@ Contract release spending controls exist today only as observed IBM Maximo 7.6.1
 - Add a Python 3.15.0 service on FastAPI and Postgres, organised as vertical slices around a pure `Contract` aggregate.
 - Add slice 1 endpoints: `POST /contracts`, `POST /contracts/{id}/releases`, and `POST /releases/{id}/approve`.
 - Enforce the release cap and contract maximum on pretax amounts, `can_exceed` warning and confirmation, contract date checks on release creation, and the approval transaction lock, following evidence rules R1–R9 and frozen decisions D1–D5.
-- Format money for the Vietnamese locale (vi-VN), return one shared error body with named codes, and keep all POST endpoints open with an optional `X-User` header.
+- Format money for the Vietnamese locale (vi-VN), return one shared error body with named codes, and keep all POST endpoints open with no authentication or user header in slice 1.
 - Write append-only `audit_event` rows for accepted contract creation, release creation and approval, without a `details` column in slice 1.
 - Pin Python to 3.15.0 through `.python-version` and `requires-python`.
 - Keep slice 2 (cancel, costs), the audit details table, expiry recheck at approval, idempotency keys, authentication, the history view, revisions, receipts, invoices, PR and price integrity, Maximo REST behaviour, and any dashboard or UI out of this change.

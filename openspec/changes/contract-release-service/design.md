@@ -56,7 +56,7 @@ Expected failures use `Result` with `Error(code, message, http_status)`. `Contra
 
 Contract and release tables are mapped to the plain dataclasses with SQLAlchemy imperative mapping (`registry.map_imperatively`). `audit_event` is a Core table; `SqlContractRepository.add_audit_event` inserts one row through the same `Session` and flushes, and the handler commits only after the change and the audit insert succeed. A failure rolls the transaction back.
 
-Slice 1 audit rows have no `details` column. The optional `X-User` header is stored verbatim as `changed_by` when non-empty and as NULL otherwise; no authentication or rejected header occurs. Postgres is the authority for append-only behaviour: the migration creates the `app_role` login role and grants it `SELECT, INSERT` on `audit_event`, `SELECT, INSERT` on `contracts`, `SELECT, INSERT, UPDATE` on `releases`, usage on sequences and no DELETE on any table. Alembic runs as the separate owner role through `MIGRATION_DATABASE_URL`; the app uses `DATABASE_URL`.
+Slice 1 has no authentication and no user header. Audit rows have no actor (`changed_by`) and no `details` column; the later Authentication ticket adds a verified user and `changed_by` to audit events, and the later audit details ticket adds its separate table. Postgres is the authority for append-only behaviour: the migration creates the `app_role` login role and grants it `SELECT, INSERT` on `audit_event`, `SELECT, INSERT` on `contracts`, `SELECT, INSERT, UPDATE` on `releases`, usage on sequences and no DELETE on any table. Alembic runs as the separate owner role through `MIGRATION_DATABASE_URL`; the app uses `DATABASE_URL`.
 
 ## Risks / Trade-offs
 
