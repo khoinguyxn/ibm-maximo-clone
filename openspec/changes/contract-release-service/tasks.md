@@ -4,7 +4,7 @@
 
 - [x] 1.1 Author the seven slice 1 feature files under `tests/integration/features/` (`approve_release`, `approve_release_rules`, `create_contract`, `create_release`, `release_concurrency`, `audit_trail`, `audit_role`) by copying their Gherkin blocks from the spec's `Acceptance scenarios and open items` section; verify `approve_release.feature` has exactly seven scenarios with the `@maximo_gap` tag and the seven files contain 61 scenarios in total
 - [x] 1.2 Create the uv project pinned to Python 3.15.0 in `.python-version` and `pyproject.toml`, with runtime and dev dependencies, Ruff, ty, pytest, import-linter, `.env.example`, and `docker-compose.yml` for Postgres; verify `uv sync` succeeds and `uv run python --version` prints `Python 3.15.0`
-- [ ] 1.3 Implement `common` Result, Error, Clock, AuditEvent, handler protocols, the logging decorator, timestamp formatting and the vi-VN `format_money` helper with unit tests; verify `uv run pytest tests/unit/test_result.py tests/unit/test_money.py tests/unit/test_serialization.py tests/unit/test_logging_decorator.py` passes
+- [x] 1.3 Implement `common` Result, Error, Clock, AuditEvent, handler protocols, the logging decorator, timestamp formatting and the vi-VN `format_money` helper with unit tests; verify `uv run pytest tests/unit/test_result.py tests/unit/test_money.py tests/unit/test_serialization.py tests/unit/test_logging_decorator.py` passes
 - [ ] 1.4 Implement the FastAPI app factory and shared error handlers for `INVALID_INPUT`, `INTERNAL_ERROR` and `Error` results; verify the app factory and error-envelope unit tests pass
 - [ ] 1.5 Add the architecture import rules and verify `uv run lint-imports` passes with `contract.py` independent of FastAPI, SQLAlchemy and Pydantic
 
