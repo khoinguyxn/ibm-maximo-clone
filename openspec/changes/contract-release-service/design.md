@@ -48,6 +48,10 @@ The integration concurrency tests call the real handlers through separate sessio
 
 The canonical spec section `Object cardinalities` lists every multiplicity the design must preserve: 1 Contract to 0..N Releases, 1 Release to 1..3 audit events across both slices, 1 accepted mutating request to 1 transaction and 1 audit event, 1 BDD scenario or integration test item to 1 fresh Postgres Testcontainer, 1 Testcontainer to 1 database with 4 tables, 1 feature file to 1 pytest-bdd runner, and 1 evidence report to 22 flowcharts. Migrations and checks enforce the data cardinalities, handler transactions enforce the write cardinalities, and function-scoped fixtures enforce the test isolation cardinalities.
 
+### Delta scenarios are criteria, not feature files
+
+The OpenSpec delta `#### Scenario:` entries are requirement acceptance criteria. They are mapped one-to-one-or-more in `docs/specs/contract-release-service/scenario-traceability.md` to canonical Gherkin scenarios or a named unit test (the CAN-approval case, which slice 1 cannot reach through its API). Only the canonical spec's Gherkin blocks are copied into `tests/integration/features/*.feature`. Every Gherkin step line binds to one pytest-bdd definition; step definitions call the API or read the owner connection for ledger, audit and role assertions, and BMXAA rejection or warning steps assert the HTTP status, code and exact message template from the spec. Delta wording is never duplicated into `.feature` files, so there is one executable scenario set and one traceability map.
+
 ### Money, timestamps and errors
 
 Amounts are `Decimal` in đồng units, stored as `numeric(12,2)`. Pydantic accepts a JSON number or plain decimal string and rejects negative, over-precision or over-range values. `common/money.py` holds one deterministic vi-VN formatter (dot grouping, comma decimals, two digits, space plus `₫`, leading minus); Python's process-global `locale` module and a JS-style locale library were rejected because they are platform-dependent, not thread-safe or would make the exact VND two-decimal format uncertain. Responses and messages call the same formatter.

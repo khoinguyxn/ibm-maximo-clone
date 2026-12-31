@@ -368,8 +368,8 @@ These are the multiplicities the service, its database, its runtime and its veri
 
 | Object A | Object B | Cardinality | Rule and enforcement |
 | --- | --- | --- | --- |
-| Service spec | feature blocks and scenarios | 1 : 8 : 63 | The spec holds 8 Gherkin feature blocks with 63 scenarios: slice 1 has 7 feature files and 57 scenarios; slice 2 has 1 feature file and 6 scenarios. |
-| Feature file | scenarios | 1 : 1..N | approve\_release 7, approve\_release\_rules 5, create\_contract 18, create\_release 14, release\_concurrency 3, audit\_trail 7, audit\_role 3 and slice2\_cancel\_costs 6. |
+| Service spec | feature blocks and scenarios | 1 : 8 : 67 | The spec holds 8 Gherkin feature blocks with 67 scenarios: slice 1 has 7 feature files and 61 scenarios; slice 2 has 1 feature file and 6 scenarios. |
+| Feature file | scenarios | 1 : 1..N | approve\_release 7, approve\_release\_rules 6, create\_contract 21, create\_release 14, release\_concurrency 3, audit\_trail 7, audit\_role 3 and slice2\_cancel\_costs 6. |
 | Scenario | steps | 1 : 2..N | Every scenario has at least one When and one Then. Each step line maps to exactly one step definition; one step definition may serve 0..N step lines across scenarios. |
 | Scenario or integration test item | Postgres Testcontainer | 1 : 1 | Every pytest-bdd scenario and every plain integration test item gets exactly one fresh Postgres container; one container serves exactly one scenario or test item and is stopped at teardown. Shared containers are zero and truncation between scenarios is zero. |
 | Unit test | Postgres Testcontainer | 1 : 0 | Unit tests use the fake repository and clock and never start a container. |
@@ -384,7 +384,7 @@ These are the multiplicities the service, its database, its runtime and its veri
 
 ## Acceptance scenarios and open items
 
-The Gherkin blocks below are the acceptance scenarios. Each block is ready to copy into the file named in its heading under `tests/integration/features/`, then translated into step definitions in `tests/integration/features/steps/`. Steps use the business wording of `approve_release.feature`: they drive the JSON API through the HTTP client, and read Postgres directly only for amounts, audit rows, schema and role assertions that the API does not expose.
+The Gherkin blocks below are the acceptance scenarios. Each block is ready to copy into the file named in its heading under `tests/integration/features/`, then translated into step definitions in `tests/integration/features/steps/`. Steps use the business wording of `approve_release.feature`: they drive the JSON API through the HTTP client, and read Postgres directly only for amounts, audit rows, schema and role assertions that the API does not expose. The OpenSpec delta scenarios are requirement criteria mapped to these executable scenarios and tests in `docs/specs/contract-release-service/scenario-traceability.md`; see `Scenario traceability and step-definition translation` below.
 
 Slice 1 is done when every scenario in `approve_release.feature`, `approve_release_rules.feature`, `create_contract.feature`, `create_release.feature`, `release_concurrency.feature`, `audit_trail.feature` and `audit_role.feature` passes against a real Postgres in Testcontainers. Each scenario runs in its own fresh Postgres Testcontainer, started and stopped per scenario; no database is shared or truncated between scenarios. Slice 2 is done when every scenario in `slice2_cancel_costs.feature` passes. `approve_release.feature` is the first plan task; no service code or test has been run yet. The concurrency scenarios are our design, since the sandbox tests did not cover concurrent approval.
 
@@ -481,6 +481,12 @@ Feature: Release approval guardrails
     Then the approval is rejected with "BMXAA3229E"
     And the release is still "WAPPR"
 
+  Scenario: Confirm flag on a release within both limits still approves
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And the contract cannot exceed its maximum
+    When I approve a release of 100 with tax 0 with overrun confirmed
+    Then the release is "APPR"
+
   Scenario: Approving the same release twice is a state conflict
     Given an approved BLANKET contract with maximum 1000 and release cap 1000
     When I approve a release of 100 with tax 0
@@ -510,6 +516,12 @@ Feature: Create a contract
     And the release cap is "500,00 ₫"
     And the contract window is "2026-12-30T17:00:00Z" to "2026-12-31T17:00:00Z"
     And the contract offset is 420 minutes
+
+  Scenario: Two contracts receive different ids
+    Given a create contract request for a BLANKET contract with maximum 1000 and release cap 500
+    When I create the contract
+    And I create the contract again
+    Then the two contracts have different ids
 
   Scenario: A blanket contract cannot disable release creation
     Given a create contract request for a BLANKET contract with release creation disabled
@@ -559,12 +571,25 @@ Feature: Create a contract
     Then the response status is 422
     And the error code is "INVALID_INPUT"
 
-  Scenario: A contract at zero limits and the storage ceiling is accepted
-    Given a create contract request for a PRICE contract with maximum 9999999999.99 and release cap 0
+  Scenario: A contract at the storage ceiling is accepted
+    Given a create contract request for a PRICE contract with maximum 9999999999.99 and release cap 500
     When I create the contract
     Then the response status is 201
     And the contract maximum is "9.999.999.999,99 ₫"
+    And the release cap is "500,00 ₫"
+
+  Scenario: A contract with zero limits is accepted
+    Given a create contract request for a PRICE contract with maximum 0 and release cap 0
+    When I create the contract
+    Then the response status is 201
+    And the contract maximum is "0,00 ₫"
     And the release cap is "0,00 ₫"
+
+  Scenario: A plain decimal string contract amount is accepted
+    Given a create contract request for a BLANKET contract with maximum "1000.00"
+    When I create the contract
+    Then the response status is 201
+    And the contract maximum is "1.000,00 ₫"
 
   Scenario: A locale-formatted contract amount is rejected
     Given a create contract request for a BLANKET contract with maximum "1.000,00 ₫"
@@ -894,6 +919,12 @@ Feature: Cancel releases and read contract costs
     Then the response status is 404
     And the error code is "NOT_FOUND"
 ```
+
+### Scenario traceability and step-definition translation
+
+The OpenSpec delta specs hold 67 `#### Scenario:` acceptance criteria. They are not copied into `.feature` files and are not translated directly into code. The canonical Gherkin blocks above are the only source for `tests/integration/features/*.feature`; each Gherkin step line maps to exactly one pytest-bdd `@given`, `@when` or `@then` step definition, and one definition may serve many scenarios. `docs/specs/contract-release-service/scenario-traceability.md` maps every delta scenario to one or more executable Gherkin scenarios or, when a delta scenario is not reachable through the slice 1 API (for example approving a CAN release), to a named unit test. A new or changed delta scenario updates that mapping in the same change.
+
+Step definitions receive parameters through `parsers.parse` and are thin delegates: a `Given` builds state through the API using `steps/support.py` or reads the seeded database through the owner connection; a `When` performs exactly one API call or one documented concurrency action; a `Then` asserts status, body code and message, response fields or the database ledger/audit state. For every BMXAA code the rejection and warning steps assert the HTTP status from the spec `Error messages` table, the body `code`, and the exact message template with vi-VN amounts computed from the scenario context. `INVALID_INPUT` steps assert 422, `code: INVALID_INPUT` and a non-empty `message`; `INTERNAL_ERROR` steps assert 500 and the fixed message. No production money, date, status or audit rule lives in a step definition.
 
 ### Flowchart comparison before merge
 
