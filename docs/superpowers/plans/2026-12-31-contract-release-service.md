@@ -6,7 +6,7 @@
 
 **Architecture:** Python 3.15.0 FastAPI app organised as vertical slices around a pure `Contract` aggregate. Synchronous SQLAlchemy 2.x sessions with psycopg 3 sit behind a `ContractRepository` Protocol; one transaction per handler takes the contract row lock for release creation and approval. Money is `Decimal` stored as `numeric(12,2)` and serialized in vi-VN locale format; `audit_event` is inserted in the same transaction.
 
-**Tech Stack:** Python 3.15.0 (pinned), uv, FastAPI, Pydantic 2, SQLAlchemy 2.x (sync), psycopg 3, Alembic, Postgres 16, pytest, pytest-bdd, Testcontainers, httpx, Ruff, ty, import-linter.
+**Tech Stack:** Python 3.15.0 (pinned), uv, FastAPI, Pydantic 2, SQLAlchemy 2.x (sync), psycopg 3, Alembic, Postgres 19, pytest, pytest-bdd, Testcontainers, httpx, Ruff, ty, import-linter.
 
 **Spec:** `docs/specs/contract-release-service/Contract release service spec.md` is canonical. Supporting OpenSpec artifacts: `openspec/changes/contract-release-service/` (`proposal.md`, `design.md`, `specs/api-conventions/spec.md`, `specs/contracts/spec.md`, `specs/release-approval/spec.md`, `specs/audit-trail/spec.md`, `tasks.md`).
 
@@ -73,7 +73,7 @@ Expected: `uv.lock` exists, `uv run python --version` prints `Python 3.15.0`, an
 
 `pyproject.toml` tool sections: Ruff `line-length = 100`, `target-version = "py315"`, lint rules `E,F,I,UP,B`; pytest `testpaths = ["tests"]`, `bdd_features_base_dir = "tests/integration/features"`; import-linter `root_packages = ["app"]` with two forbidden contracts: `app.features.contracts.contract` must not import `fastapi`, `sqlalchemy`, `pydantic`, `app.database`, and `app.features.contracts` must not import `app.database`.
 
-`.env.example` holds `DATABASE_URL=postgresql+psycopg://app_role:app_password@localhost:5432/contracts` and `MIGRATION_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/contracts`. `.gitignore` excludes `.env`, `.venv`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `*.pyc`. `docker-compose.yml` defines one `postgres` service using `postgres:16-alpine` with `POSTGRES_USER=postgres`, `POSTGRES_PASSWORD=postgres`, `POSTGRES_DB=contracts`, port `5432:5432`, and a `pg_isready` healthcheck.
+`.env.example` holds `DATABASE_URL=postgresql+psycopg://app_role:app_password@localhost:5432/contracts` and `MIGRATION_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/contracts`. `.gitignore` excludes `.env`, `.venv`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `*.pyc`. `docker-compose.yml` defines one `postgres` service using `postgres:19-alpine` with `POSTGRES_USER=postgres`, `POSTGRES_PASSWORD=postgres`, `POSTGRES_DB=contracts`, port `5432:5432`, and a `pg_isready` healthcheck.
 
 `README.md` lists setup (`uv sync`, `docker compose up -d postgres`, `uv run alembic upgrade head` with `MIGRATION_DATABASE_URL`) and the five quality-gate commands. `.github/workflows/ci.yml` runs on `ubuntu-latest` with `astral-sh/setup-uv` using `python-version-file: .python-version`: `uv sync --frozen`, then the five quality-gate commands.
 
@@ -281,7 +281,7 @@ git commit -m "feat: add contract aggregate and contract errors"
 
 - [ ] **Step 1: Write the failing schema integration test and fixtures**
 
-Each test function, and therefore each pytest-bdd scenario, starts its own `PostgresContainer("postgres:16-alpine", driver="psycopg")` in the function-scoped `postgres_container` fixture, yields the container, and stops it at teardown. `owner_url` comes from `get_connection_url()`. `app_url` is `make_url(owner_url).set(username="app_role", password="app_password")`. Each fresh container runs `alembic.command.upgrade(alembic_config("alembic.ini"), "head")` with `MIGRATION_DATABASE_URL=owner_url`; `owner_engine` is disposed at teardown. No scenario ever reaches a container started by another scenario, so tests do not truncate tables or reset identities between scenarios.
+Each test function, and therefore each pytest-bdd scenario, starts its own `PostgresContainer("postgres:19-alpine", driver="psycopg")` in the function-scoped `postgres_container` fixture, yields the container, and stops it at teardown. `owner_url` comes from `get_connection_url()`. `app_url` is `make_url(owner_url).set(username="app_role", password="app_password")`. Each fresh container runs `alembic.command.upgrade(alembic_config("alembic.ini"), "head")` with `MIGRATION_DATABASE_URL=owner_url`; `owner_engine` is disposed at teardown. No scenario ever reaches a container started by another scenario, so tests do not truncate tables or reset identities between scenarios.
 
 `tests/integration/test_schema.py`:
 
