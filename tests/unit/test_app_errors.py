@@ -1,5 +1,7 @@
 import json
+from typing import cast
 
+import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
@@ -36,7 +38,8 @@ def test_error_response_returns_status_and_body() -> None:
 
 
 def test_registered_validation_handler_returns_invalid_input_envelope() -> None:
-    client = TestClient(build_test_app())
+    # Starlette types TestClient against uninstalled httpx2 under TYPE_CHECKING; tests use httpx.
+    client = cast(httpx.Client, TestClient(build_test_app()))
 
     response = client.post("/_test/validate", json={"count": "not-an-int"})
 
@@ -47,7 +50,7 @@ def test_registered_validation_handler_returns_invalid_input_envelope() -> None:
 
 
 def test_registered_unexpected_exception_handler_returns_internal_error_envelope() -> None:
-    client = TestClient(build_test_app(), raise_server_exceptions=False)
+    client = cast(httpx.Client, TestClient(build_test_app(), raise_server_exceptions=False))
 
     response = client.get("/_test/boom")
 
