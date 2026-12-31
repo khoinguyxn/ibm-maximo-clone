@@ -45,7 +45,7 @@ testpaths = ["tests"]
 bdd_features_base_dir = "tests/integration/features"
 
 [tool.pyright]
-include = ["src/app", "tests/unit"]
+include = ["src/app", "tests"]
 extraPaths = ["src"]
 pythonVersion = "3.15"
 typeCheckingMode = "standard"
