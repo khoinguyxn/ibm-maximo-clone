@@ -19,9 +19,9 @@
 
 ## 4. Slice 1 Use Cases
 
-- [ ] 4.1 Implement `create_contract` command validation, handler, endpoint, response serialization, audit write and pytest-bdd steps; verify every `create_contract.feature` scenario and the handler unit tests pass
-- [ ] 4.2 Implement `create_release` validation, handler, endpoint, audit write and pytest-bdd steps; verify every `create_release.feature` scenario and the handler unit tests pass
-- [ ] 4.3 Implement `approve_release` command, handler, endpoint, response, audit write and pytest-bdd steps; verify every `approve_release.feature` and `approve_release_rules.feature` scenario, the handler unit tests and the approve request body edge test pass
+- [ ] 4.1 Implement `create_contract` command validation, handler, endpoint, response serialization, audit write and pytest-bdd steps; verify every `create_contract.feature` scenario, the handler unit tests and any INVALID_INPUT error envelope pass
+- [ ] 4.2 Implement `create_release` validation, handler, endpoint, audit write and pytest-bdd steps; verify every `create_release.feature` scenario, the handler unit tests and the exact BMXAA0767E, BMXAA0775E and RELEASE_NOT_ALLOWED messages pass
+- [ ] 4.3 Implement `approve_release` command, handler, endpoint, response, audit write and pytest-bdd steps; verify every `approve_release.feature` and `approve_release_rules.feature` scenario, the handler unit tests, the exact BMXAA0724W, BMXAA3229E and BMXAA3231E messages, and the approve request body edge test pass
 - [ ] 4.4 Implement the pytest-bdd steps for `audit_trail.feature` and verify all scenarios pass: accepted-change audit rows, no audit on rejected or warned approvals, exact eight columns, ignored `X-User` header, and forced audit failure rollback leaving no contract or release row
 
 ## 5. Integration and Merge Gate

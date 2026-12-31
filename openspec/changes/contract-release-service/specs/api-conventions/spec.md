@@ -8,7 +8,7 @@ Defines the shared HTTP and JSON conventions that every contract release endpoin
 
 ### Requirement: Error responses share one body
 
-The service SHALL return every error response as a JSON object containing `code` and `message`, including request-validation failures and 404 responses. `code` and the HTTP status are the contract; `message` is a descriptive English sentence that names computed amounts where relevant and is not exact-match tested.
+The service SHALL return every error response as a JSON object containing `code` and `message`, including request-validation failures and 404 responses. `code`, the HTTP status and the message templates in the canonical spec's `Error messages` table are the contract; `INVALID_INPUT` wording is validation-generated and is not fixed beyond being non-empty.
 
 #### Scenario: Validation failure uses the shared body
 
@@ -47,6 +47,22 @@ The service SHALL return HTTP 409 with `NOT_WAITING` when approving a release th
 
 - **WHEN** a release would exceed an exceedable contract's maximum and `confirm_overrun` is false
 - **THEN** the response is 409 with `code` `BMXAA0724W`
+
+### Requirement: Maximo error messages follow the message catalogue
+
+For `BMXAA0724W`, `BMXAA0767E`, `BMXAA0775E`, `BMXAA3229E` and `BMXAA3231E` the service SHALL return the exact message template from the canonical spec's `Error messages` table, with computed amounts formatted in vi-VN đồng style and the matching HTTP status. The service SHALL NOT return Maximo's `BMXAA3279E` wrapper or `BMXAA3280E` success message as an error body.
+
+#### Scenario: Over-cap approval returns the catalogue message with HTTP 422
+
+- **GIVEN** a contract with release cap 500 and a waiting release of 600 pretax
+- **WHEN** the release is approved
+- **THEN** the response is 422 with `code` `BMXAA3231E` and `message` `The purchase order cannot be approved. The cost of the release PO exceeds the maximum amount of 500,00 ₫ for a single release by 100,00 ₫.`
+
+#### Scenario: Unconfirmed overrun returns the catalogue warning with HTTP 409
+
+- **GIVEN** contract 1 has maximum 350, committed 200 and a waiting release of 200 pretax
+- **WHEN** the release is approved without confirmation
+- **THEN** the response is 409 with `code` `BMXAA0724W` and `message` `Approving this release PO will exceed the maximum value of 350,00 ₫ of contract 1 by 50,00 ₫. Do you want to proceed?`
 
 ### Requirement: Money is formatted for the Vietnamese locale
 
