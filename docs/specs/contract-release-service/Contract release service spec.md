@@ -158,7 +158,7 @@ Whether a contract is expired or not yet started comes from comparing start\_at 
 
 ## Business rules with evidence level
 
-Match Maximo first, then add stricter rules as deliberate changes. “Docs + lab” means the official-doc verification file supports the rule and the sandbox showed it. That file’s links were not rechecked for this spec.
+Match Maximo first, then add stricter rules as deliberate changes. “Docs + lab” means the official-doc verification file supports the rule and the sandbox showed it. That file’s links were not rechecked for this spec. The lab evidence is copied into `docs/evidence/maximo-contracts-lab/`: `EVIDENCE_REPORT.md`, `OFFICIAL_DOC_VERIFICATION.md` and `features/purchase_contracts_guardrails.feature` (79 lab-verified Maximo scenarios; only this service’s slice scenarios below are implemented as pytest-bdd features).
 
 | ID | Rule | Code | Evidence |
 | --- | --- | --- | --- |
@@ -289,41 +289,521 @@ Slice 1 keeps no actor and no `details` column. There is no `changed_by`, `detai
 
 **Known limit:** slice 1 records no actor. It has no authentication and reads no user header, so the trail shows what happened and when, but not who did it. The later Authentication ticket adds a verified user and a `changed_by` field on audit events.
 
-## Acceptance tests and open items
+## Acceptance scenarios and open items
 
-The first slice is done when the seven scenarios in `tests/integration/features/approve_release.feature` pass against a real Postgres in Testcontainers, together with the slice 1 additions below. The feature file is the first plan task, authored from the supplied version (2) plus the exact-maximum scenario; it does not exist yet. No service code or test has been run yet.
+The Gherkin blocks below are the acceptance scenarios. Each block is ready to copy into the file named in its heading under `tests/integration/features/`, then translated into step definitions in `tests/integration/features/steps/`. Steps use the business wording of `approve_release.feature`: they drive the JSON API through the HTTP client, and read Postgres directly only for amounts, audit rows, schema and role assertions that the API does not expose.
 
-| Test | Expected result | Covers |
-| --- | --- | --- |
-| Release of 600, cap 500 | BMXAA3231E | R3 |
-| Approve 100 with 100 committed, max 150, cannot exceed | BMXAA3229E, stays WAPPR | R4 |
-| Approve 200 with 200 committed, max 350, can exceed | BMXAA0724W, then APPR on confirm | R6 |
-| Release created before expiry, approved after it | APPR, tagged `@maximo_gap` | R9 |
-| Approve 500 while 600 waits, max 1000 | APPR, remaining 500 | R7 |
-| Release exactly at the cap | APPR | R5 |
-| Release landing exactly on the maximum | APPR, remaining 0 | R5 |
+Slice 1 is done when every scenario in `approve_release.feature`, `approve_release_rules.feature`, `create_contract.feature`, `create_release.feature`, `release_concurrency.feature`, `audit_trail.feature` and `audit_role.feature` passes against a real Postgres in Testcontainers. Slice 2 is done when every scenario in `slice2_cancel_costs.feature` passes. `approve_release.feature` is the first plan task; no service code or test has been run yet. The concurrency scenarios are our design, since the sandbox tests did not cover concurrent approval.
 
-Add these tests beyond the seven.
+### `tests/integration/features/approve_release.feature`
 
-Slice 1 is done when these pass:
+```gherkin
+Feature: Approve a release PO
+  Behaviour observed in a Maximo 7.6.1.2 sandbox. All limits compare pretax amounts.
 
-- [ ] Creating a release on an expired or not-yet-started contract is rejected (R1, R2)
-- [ ] Two concurrent approvals of 600 on a max of 1000 that cannot exceed: one APPR, one BMXAA3229E
-- [ ] Two concurrent approvals of the same release: one succeeds, one gets 409 NOT_WAITING
-- [ ] Two concurrent release creations on one contract get distinct release numbers 1 and 2
-- [ ] Creating a contract, creating a release and approving a release each write one audit event; a rejected approval and a 409 BMXAA0724W warning write none
-- [ ] The application’s database role cannot update or delete an audit event
+  Scenario: Release over the single-release cap is rejected
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    When I approve a release of 600 with tax 36
+    Then the approval is rejected with "BMXAA3231E"
 
-Slice 2 is done when these pass:
+  Scenario: Release over the contract maximum is rejected
+    Given an approved PURCHASE contract with maximum 150 and release cap 100
+    And the contract cannot exceed its maximum
+    And a release of 100 is approved
+    When I approve a release of 100 with tax 6
+    Then the approval is rejected with "BMXAA3229E"
+    And the release is still "WAPPR"
 
-- [ ] Cancelling an approved release of 500 returns remaining from 0 to 500 (R8), and the cancel writes its audit event
-- [ ] `GET /contracts/{id}/costs` returns committed, uncommitted and remaining, including negative remaining on an exceedable contract
-- [ ] Cancelling a WAPPR release sets CAN (D3), and cancelling a CAN release returns 409 ALREADY_CANCELLED
+  Scenario: An exceedable contract only warns
+    Given an approved BLANKET contract with maximum 350 and release cap 250
+    And the contract can exceed its maximum
+    And a release of 200 is approved
+    When I approve a release of 200 with tax 12
+    Then I am warned with "BMXAA0724W"
+    When I confirm the warning
+    Then the release is "APPR"
 
-The concurrency tests are our design, since the sandbox tests did not cover concurrent approval.
+  # Native gap: Maximo does not recheck expiry at approval.
+  # If you choose to be stricter than Maximo, change the outcome to rejected.
+  @maximo_gap
+  Scenario: A release created before expiry can be approved after it
+    Given an approved BLANKET contract that ends on 2026-12-28
+    And a release of 100 was created on 2026-12-28
+    When I approve the release on 2026-12-29
+    Then the release is "APPR"
+
+  Scenario: An unapproved release does not consume the contract maximum
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And the contract cannot exceed its maximum
+    And a release of 600 is waiting approval
+    When I approve a release of 500
+    Then the release is "APPR"
+    And the contract has committed cost 500
+    And the contract has amount remaining 500
+    And the 600 release is still "WAPPR"
+
+  # Evidence: contract 1092 rev 1, PO 1135.
+  Scenario: A release exactly at the single-release cap is approved
+    Given an approved PURCHASE contract with maximum 150 and release cap 100
+    And the contract cannot exceed its maximum
+    When I approve a release of 100 with tax 6
+    Then the release is "APPR"
+
+  # Evidence: contract 1100, PO 1154 approved at the exact maximum while PO 1155 is APPR.
+  Scenario: A release landing exactly on the contract maximum is approved
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And the contract cannot exceed its maximum
+    And a release of 500 is approved
+    When I approve a release of 500
+    Then the release is "APPR"
+    And the contract has committed cost 1000
+    And the contract has amount remaining 0
+```
+
+### `tests/integration/features/approve_release_rules.feature`
+
+```gherkin
+Feature: Release approval guardrails
+  Limit precedence, overrun confirmation and state rules beyond the seven observed scenarios.
+
+  Scenario: The release cap still applies when the contract can exceed
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    And the contract can exceed its maximum
+    When I approve a release of 600 with tax 36 with overrun confirmed
+    Then the approval is rejected with "BMXAA3231E"
+    And the release is still "WAPPR"
+
+  Scenario: The release cap is checked before the contract maximum
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    And the contract cannot exceed its maximum
+    And a release of 500 is approved
+    When I approve a release of 600 with tax 36
+    Then the approval is rejected with "BMXAA3231E"
+
+  Scenario: Confirmation does not bypass a hard maximum
+    Given an approved BLANKET contract with maximum 150 and release cap 100
+    And the contract cannot exceed its maximum
+    And a release of 100 is approved
+    When I approve a release of 100 with tax 6 with overrun confirmed
+    Then the approval is rejected with "BMXAA3229E"
+    And the release is still "WAPPR"
+
+  Scenario: Approving the same release twice is a state conflict
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    When I approve a release of 100 with tax 0
+    Then the release is "APPR"
+    When I approve that release again
+    Then the approval is rejected with "NOT_WAITING"
+    And the release is "APPR"
+
+  Scenario: Approving a release that does not exist returns not found
+    When I approve a release that does not exist
+    Then the approval is rejected with "NOT_FOUND"
+```
+
+### `tests/integration/features/create_contract.feature`
+
+```gherkin
+Feature: Create a contract
+  A contract is created already approved with explicit limits, release routing and a UTC validity window.
+
+  Scenario: A valid blanket contract is created already approved
+    Given a create contract request for a BLANKET contract with maximum 1000 and release cap 500 and a Vietnam window
+    When I create the contract
+    Then the response status is 201
+    And the contract status is "APPR"
+    And the contract has an id
+    And the contract maximum is "1.000,00 ₫"
+    And the release cap is "500,00 ₫"
+    And the contract window is "2026-12-30T17:00:00Z" to "2026-12-31T17:00:00Z"
+    And the contract offset is 420 minutes
+
+  Scenario: A blanket contract cannot disable release creation
+    Given a create contract request for a BLANKET contract with release creation disabled
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A price contract cannot enable release creation
+    Given a create contract request for a PRICE contract with release creation enabled
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A purchase contract with release creation enabled is accepted
+    Given a create contract request for a PURCHASE contract with release creation enabled
+    When I create the contract
+    Then the response status is 201
+    And the contract has release creation enabled
+
+  Scenario: A purchase contract with release creation disabled is accepted
+    Given a create contract request for a PURCHASE contract with release creation disabled
+    When I create the contract
+    Then the response status is 201
+    And the contract has release creation disabled
+
+  Scenario: A contract without a release cap is rejected
+    Given a create contract request for a BLANKET contract without a release cap
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A contract with a negative limit is rejected
+    Given a create contract request for a BLANKET contract with maximum -1
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A contract limit with three decimal places is rejected
+    Given a create contract request for a BLANKET contract with release cap 100.001
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A contract limit above the storage range is rejected
+    Given a create contract request for a BLANKET contract with maximum 10000000000.00
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A contract at zero limits and the storage ceiling is accepted
+    Given a create contract request for a PRICE contract with maximum 9999999999.99 and release cap 0
+    When I create the contract
+    Then the response status is 201
+    And the contract maximum is "9.999.999.999,99 ₫"
+    And the release cap is "0,00 ₫"
+
+  Scenario: A locale-formatted contract amount is rejected
+    Given a create contract request for a BLANKET contract with maximum "1.000,00 ₫"
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A contract timestamp without an offset is rejected
+    Given a create contract request for a BLANKET contract with naive timestamps
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: Contract timestamps with different offsets are rejected
+    Given a create contract request for a BLANKET contract with start offset +07:00 and end offset +00:00
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A contract window that does not end after it starts is rejected
+    Given a create contract request for a BLANKET contract whose end equals its start
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A half-hour offset is accepted
+    Given a create contract request for a BLANKET contract with start offset +05:30 and end offset +05:30
+    When I create the contract
+    Then the response status is 201
+    And the contract offset is 330 minutes
+
+  Scenario: A contract offset with seconds is rejected
+    Given a create contract request for a BLANKET contract with start offset +05:30:30 and end offset +05:30:30
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A wrong-case contract type is rejected
+    Given a create contract request for a BLANKET contract with type "blanket"
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: An unknown contract type is rejected
+    Given a create contract request for a BLANKET contract with type "UNKNOWN"
+    When I create the contract
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+```
+
+### `tests/integration/features/create_release.feature`
+
+```gherkin
+Feature: Create a release
+  A release is created waiting for approval against an active, release-enabled contract.
+
+  Scenario: A release is created waiting for approval
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    When I create a release of 100 with tax 6
+    Then the response status is 201
+    And the release is "WAPPR"
+    And the release number is 1
+    And the release has no approval time
+    And the release pretax amount is "100,00 ₫"
+    And the release tax is "6,00 ₫"
+
+  Scenario: A second release on the same contract gets the next number
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    And a release of 100 is waiting approval
+    When I create another release of 50 with tax 0
+    Then the response status is 201
+    And the release number is 2
+
+  Scenario: The first release on another contract starts at one
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    And another approved BLANKET contract with maximum 1000 and release cap 500
+    When I create a release of 100 with tax 0
+    Then the response status is 201
+    And the release number is 1
+
+  Scenario: A release without a tax amount is rejected
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    When I create a release with only a pretax amount of 100
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: Zero release amounts are accepted
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    When I create a release of 0 with tax 0
+    Then the response status is 201
+    And the release is "WAPPR"
+    And the release pretax amount is "0,00 ₫"
+    And the release tax is "0,00 ₫"
+
+  Scenario: A locale-formatted release amount is rejected
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    When I create a release with pretax amount "500.000,00 ₫" and tax 0
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A release above the storage range is rejected
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    When I create a release of 10000000000.00 with tax 0
+    Then the response status is 422
+    And the error code is "INVALID_INPUT"
+
+  Scenario: A release on an expired contract is rejected
+    Given an approved BLANKET contract that ends on 2026-12-28
+    And the service clock is "2026-12-29T09:00:00+07:00"
+    When I create a release of 100 with tax 0
+    Then the response status is 422
+    And the error code is "BMXAA0775E"
+
+  Scenario: A release on a not-started contract is rejected
+    Given an approved BLANKET contract that starts on 2027-01-05
+    And the service clock is "2026-12-31T09:00:00+07:00"
+    When I create a release of 100 with tax 0
+    Then the response status is 422
+    And the error code is "BMXAA0767E"
+
+  Scenario: A release on a price contract is not allowed
+    Given an approved PRICE contract with maximum 1000 and release cap 500
+    When I create a release of 100 with tax 0
+    Then the response status is 422
+    And the error code is "RELEASE_NOT_ALLOWED"
+
+  Scenario: An expired price contract reports expiry before release routing
+    Given an approved PRICE contract that ends on 2026-12-28
+    And the service clock is "2026-12-29T09:00:00+07:00"
+    When I create a release of 100 with tax 0
+    Then the response status is 422
+    And the error code is "BMXAA0775E"
+
+  Scenario: Creating a release for an unknown contract returns not found
+    When I create a release for a contract that does not exist
+    Then the response status is 404
+    And the error code is "NOT_FOUND"
+
+  Scenario: The contract start instant is active
+    Given an approved BLANKET contract that starts at "2026-12-31T00:00:00+07:00" and ends at "2027-01-01T00:00:00+07:00"
+    And the service clock is "2026-12-31T00:00:00+07:00"
+    When I create a release of 100 with tax 0
+    Then the response status is 201
+
+  Scenario: The contract end instant is expired
+    Given an approved BLANKET contract that starts at "2026-12-31T00:00:00+07:00" and ends at "2027-01-01T00:00:00+07:00"
+    When the service clock is "2027-01-01T00:00:00+07:00"
+    And I create a release of 100 with tax 0
+    Then the response status is 422
+    And the error code is "BMXAA0775E"
+```
+
+### `tests/integration/features/release_concurrency.feature`
+
+```gherkin
+Feature: Concurrent release operations
+  One contract row lock serializes approvals and release creation for that contract.
+
+  Scenario: Two concurrent approvals cannot both breach a hard maximum
+    Given an approved BLANKET contract with maximum 1000 and release cap 600
+    And the contract cannot exceed its maximum
+    And two releases of 600 are waiting approval
+    When the two releases are approved concurrently
+    Then one approval succeeds and one is rejected with "BMXAA3229E"
+    And exactly one release is "APPR"
+
+  Scenario: Two concurrent approvals of the same release approve it once
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And a release of 100 is waiting approval
+    When that release is approved concurrently twice
+    Then one approval succeeds and one is rejected with "NOT_WAITING"
+    And the release is "APPR"
+
+  Scenario: Concurrent release creation assigns distinct numbers
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    When two releases of 100 are created concurrently
+    Then both creations succeed
+    And the release numbers are 1 and 2 in either order
+```
+
+### `tests/integration/features/audit_trail.feature`
+
+```gherkin
+Feature: Audit trail
+  Accepted changes write one audit event in the same transaction; slice 1 records what happened and when, with no actor or details.
+
+  Scenario: Creating a contract writes one audit event
+    Given a create contract request for a BLANKET contract with maximum 1000 and release cap 500 and a Vietnam window
+    When I create the contract
+    Then the contract has one "CREATE" audit event to status "APPR" with no old status
+    And the audit event records offset 420 minutes
+
+  Scenario: Creating and approving a release writes audit events
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And a release of 100 is waiting approval
+    When I approve that release
+    Then the release has one "CREATE" audit event to status "WAPPR" with no old status
+    And the release has one "STATUS_CHANGE" audit event from "WAPPR" to "APPR"
+    And each audit event records offset 420 minutes
+
+  Scenario: A rejected approval writes no audit event
+    Given an approved BLANKET contract with maximum 1000 and release cap 500
+    And a release of 600 is waiting approval
+    And I remember the audit event count
+    When I approve that release
+    Then the approval is rejected with "BMXAA3231E"
+    And the audit event count is unchanged
+
+  Scenario: An overrun warning writes no audit event
+    Given an approved BLANKET contract with maximum 350 and release cap 250
+    And the contract can exceed its maximum
+    And a release of 200 is approved
+    And a release of 200 is waiting approval
+    And I remember the audit event count
+    When I approve that release with tax 12
+    Then I am warned with "BMXAA0724W"
+    And the audit event count is unchanged
+
+  Scenario: No user header is required and X-User is ignored
+    Given a create contract request for a BLANKET contract with maximum 1000 and release cap 500
+    And the request sends header "X-User" with value "alice"
+    When I create the contract
+    Then the response status is 201
+    And the audit event columns are exactly the eight slice 1 fields
+
+  Scenario: Audit events have no actor or details column
+    Given the slice 1 schema is migrated
+    When I inspect the audit_event columns
+    Then the audit event columns are exactly "id", "entity_type", "entity_id", "action", "old_status", "new_status", "occurred_at", "utc_offset"
+
+  Scenario: An unexpected audit failure rolls back the contract creation
+    Given audit inserts are forced to fail
+    And a create contract request for a BLANKET contract with maximum 1000 and release cap 500
+    When I create the contract
+    Then the response status is 500
+    And the error code is "INTERNAL_ERROR"
+    And no contract exists
+
+```
+
+### `tests/integration/features/audit_role.feature`
+
+```gherkin
+Feature: Audit event database role
+  The application role is append-only on audit events and cannot delete contracts or releases.
+
+  Scenario: The application role cannot update or delete audit events
+    Given one audit event exists
+    When the application role tries to update an audit event
+    Then the statement is rejected for insufficient privilege
+    When the application role tries to delete an audit event
+    Then the statement is rejected for insufficient privilege
+
+  Scenario: The application role can insert and select audit events
+    When the application role inserts an audit event and selects it
+    Then the insert and select both succeed
+
+  Scenario: The application role cannot delete contracts or releases
+    Given one contract with one release exists
+    When the application role tries to delete a contract
+    Then the statement is rejected for insufficient privilege
+    When the application role tries to delete a release
+    Then the statement is rejected for insufficient privilege
+```
+
+### `tests/integration/features/slice2_cancel_costs.feature`
+
+```gherkin
+@slice2
+Feature: Cancel releases and read contract costs
+  Slice 2 frees committed amounts on cancellation and reports the contract ledger.
+
+  Scenario: Cancelling an approved release frees its committed amount
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And two releases of 500 are approved
+    And the contract has committed cost 1000
+    And the contract has amount remaining 0
+    When I cancel one approved release
+    Then the response status is 200
+    And the cancelled release is "CAN"
+    And the contract has committed cost 500
+    And the contract has amount remaining 500
+    And the cancelled release has one "STATUS_CHANGE" audit event from "APPR" to "CAN"
+
+  Scenario: Cancelling a waiting release sets it to cancelled
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And a release of 100 is waiting approval
+    When I cancel that release
+    Then the response status is 200
+    And the cancelled release is "CAN"
+    And the contract has committed cost 0
+    And the contract has amount remaining 1000
+
+  Scenario: Cancelling a cancelled release is a state conflict
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And a release of 100 is cancelled
+    When I cancel that release again
+    Then the response status is 409
+    And the error code is "ALREADY_CANCELLED"
+
+  Scenario: Contract costs report committed, uncommitted and remaining
+    Given an approved BLANKET contract with maximum 1000 and release cap 1000
+    And a release of 500 is approved
+    And a release of 600 is waiting approval
+    When I request the contract costs
+    Then the response status is 200
+    And the committed cost is "500,00 ₫"
+    And the uncommitted cost is "600,00 ₫"
+    And the amount remaining is "500,00 ₫"
+
+  Scenario: Remaining amount is negative on an exceedable contract
+    Given an approved BLANKET contract with maximum 350 and release cap 250
+    And the contract can exceed its maximum
+    And a release of 200 is approved
+    And a release of 200 is waiting approval
+    When I approve that release with tax 12
+    And I confirm the warning
+    Then the release is "APPR"
+    When I request the contract costs
+    Then the response status is 200
+    And the committed cost is "400,00 ₫"
+    And the uncommitted cost is "0,00 ₫"
+    And the amount remaining is "-50,00 ₫"
+
+  Scenario: Costs for an unknown contract return not found
+    When I request the costs of a contract that does not exist
+    Then the response status is 404
+    And the error code is "NOT_FOUND"
+```
 
 ### Flowchart comparison before merge
 
-Before a slice is proposed for merge, produce a flowchart derived from the implemented code (the decisions, calls, locks and writes actually in the code, not copied from this spec) and compare it with the 22 flowcharts F01–F22 in `EVIDENCE_REPORT.md` §13. Record every in-scope match and every deliberate difference in `docs/verification/slice-1-flowchart-comparison.md` (and a slice 2 file when that slice is built). Slice 1 touches F02, F04, F10 (approval half), F11 and F12; the other flowcharts describe behaviour outside this service and are recorded as not applicable with a one-line reason. This comparison is a merge gate, not a substitute for the tests above.
+Before a slice is proposed for merge, produce a flowchart derived from the implemented code (the decisions, calls, locks and writes actually in the code, not copied from this spec) and compare it with the 22 flowcharts F01–F22 in `docs/evidence/maximo-contracts-lab/EVIDENCE_REPORT.md` §13. Record every in-scope match and every deliberate difference in `docs/verification/slice-1-flowchart-comparison.md` (and a slice 2 file when that slice is built). Slice 1 touches F02, F04, F10 (approval half), F11 and F12; the other flowcharts describe behaviour outside this service and are recorded as not applicable with a one-line reason. This comparison is a merge gate, not a substitute for the tests above.
 
 One fix for the evidence report: its §10 still says no invoice tolerance field was found. Its correction places those tolerances under Security Groups, which was not inspected. This does not affect this service.

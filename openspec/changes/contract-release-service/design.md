@@ -2,7 +2,7 @@
 
 ## Context
 
-The repository has no application code yet. The canonical product decisions are in `docs/specs/contract-release-service/Contract release service spec.md`; the observed Maximo evidence is in `C:\Users\KHOI-NGUYEN\Documents\MaximoContractsLab\EVIDENCE_REPORT.md` and its companion files. This change is slice 1 only: create contract, create release, approve release, and their audit events. Slice 2 (cancel, costs) and the later tickets stay in the spec.
+The repository has no application code yet. The canonical product decisions are in `docs/specs/contract-release-service/Contract release service spec.md`; the observed Maximo evidence is copied into `docs/evidence/maximo-contracts-lab/` (`EVIDENCE_REPORT.md`, `OFFICIAL_DOC_VERIFICATION.md`, `features/purchase_contracts_guardrails.feature`). This change is slice 1 only: create contract, create release, approve release, and their audit events. Slice 2 (cancel, costs) and the later tickets stay in the spec.
 
 The service is a Python 3.15.0 API on Postgres. The toolchain is uv, FastAPI, SQLAlchemy 2.x, Alembic, Pydantic, pytest, pytest-bdd, Testcontainers, ty, Ruff and import-linter. There is no dashboard or UI.
 

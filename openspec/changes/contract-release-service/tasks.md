@@ -2,7 +2,7 @@
 
 ## 1. Foundation
 
-- [ ] 1.1 Author `tests/integration/features/approve_release.feature` from the supplied version (2) feature plus the exact-maximum scenario; verify the file contains exactly seven scenarios and keeps the `@maximo_gap` tag
+- [ ] 1.1 Author the seven slice 1 feature files under `tests/integration/features/` (`approve_release`, `approve_release_rules`, `create_contract`, `create_release`, `release_concurrency`, `audit_trail`, `audit_role`) by copying their Gherkin blocks from the spec's `Acceptance scenarios and open items` section; verify `approve_release.feature` has exactly seven scenarios with the `@maximo_gap` tag and the seven files contain 57 scenarios in total
 - [ ] 1.2 Create the uv project pinned to Python 3.15.0 in `.python-version` and `pyproject.toml`, with runtime and dev dependencies, Ruff, ty, pytest, import-linter, `.env.example`, and `docker-compose.yml` for Postgres; verify `uv sync` succeeds and `uv run python --version` prints `Python 3.15.0`
 - [ ] 1.3 Implement `common` Result, Error, Clock, AuditEvent, handler protocols, the logging decorator, timestamp formatting and the vi-VN `format_money` helper with unit tests; verify `uv run pytest tests/unit/test_result.py tests/unit/test_money.py tests/unit/test_serialization.py tests/unit/test_logging_decorator.py` passes
 - [ ] 1.4 Implement the FastAPI app factory and shared error handlers for `INVALID_INPUT`, `INTERNAL_ERROR` and `Error` results; verify the app factory and error-envelope unit tests pass
@@ -19,14 +19,14 @@
 
 ## 4. Slice 1 Use Cases
 
-- [ ] 4.1 Implement `create_contract` command validation, handler, endpoint, response serialization and audit write; verify unit and integration tests for 201 object, type/create_release lock, limits, offsets, UTC window, vi-VN money and no actor or `details` row pass
-- [ ] 4.2 Implement `create_release` command validation, handler, endpoint and audit write; verify unit and integration tests for release numbering, amount validation, check order (`NOT_FOUND`, `BMXAA0767E`, `BMXAA0775E`, `RELEASE_NOT_ALLOWED`), active boundaries and audit rows pass
-- [ ] 4.3 Author `tests/integration/features/approve_release.feature` with the seven scenarios and implement `approve_release` command, handler, endpoint, response and audit write; verify the seven BDD scenarios and handler unit tests (cap before maximum, hard maximum, exceedable warning and confirmation, waiting releases do not consume, expiry not rechecked, status conflicts) pass
-- [ ] 4.4 Verify audit failure rolls back the change: add the forced-audit-failure integration test and confirm no contract or release row remains
+- [ ] 4.1 Implement `create_contract` command validation, handler, endpoint, response serialization, audit write and pytest-bdd steps; verify every `create_contract.feature` scenario and the handler unit tests pass
+- [ ] 4.2 Implement `create_release` validation, handler, endpoint, audit write and pytest-bdd steps; verify every `create_release.feature` scenario and the handler unit tests pass
+- [ ] 4.3 Implement `approve_release` command, handler, endpoint, response, audit write and pytest-bdd steps; verify every `approve_release.feature` and `approve_release_rules.feature` scenario, the handler unit tests and the approve request body edge test pass
+- [ ] 4.4 Implement the pytest-bdd steps for `audit_trail.feature` and verify all scenarios pass: accepted-change audit rows, no audit on rejected or warned approvals, exact eight columns, ignored `X-User` header, and forced audit failure rollback leaving no contract or release row
 
 ## 5. Integration and Merge Gate
 
-- [ ] 5.1 Add concurrency integration tests against Testcontainers Postgres: two concurrent approvals of 600 on hard max 1000, two concurrent approvals of the same release, and two concurrent release creations on one contract; verify the observed outcomes match `release-approval` spec scenarios
-- [ ] 5.2 Add database-role integration tests that connect as `app_role` and verify UPDATE and DELETE on `audit_event` fail, INSERT and SELECT succeed, and DELETE on contracts or releases fail
-- [ ] 5.3 Before requesting merge, produce a flowchart derived from the implemented code and compare it with flowcharts F01–F22 in `EVIDENCE_REPORT.md` §13 in `docs/verification/slice-1-flowchart-comparison.md`; verify every F01–F22 row is present, F02, F04, F10 (approval half), F11 and F12 are matched or have a recorded deliberate difference, and the rest are marked not applicable with a reason
+- [ ] 5.1 Implement pytest-bdd steps for `release_concurrency.feature` against Testcontainers Postgres: two concurrent approvals of 600 on hard max 1000, two concurrent approvals of the same release, and two concurrent release creations on one contract; verify every scenario passes
+- [ ] 5.2 Implement pytest-bdd steps for `audit_role.feature` connecting as `app_role`; verify UPDATE and DELETE on `audit_event` fail, INSERT and SELECT succeed, and DELETE on contracts or releases fail
+- [ ] 5.3 Before requesting merge, produce a flowchart derived from the implemented code and compare it with flowcharts F01–F22 in `docs/evidence/maximo-contracts-lab/EVIDENCE_REPORT.md` §13 in `docs/verification/slice-1-flowchart-comparison.md`; verify every F01–F22 row is present, F02, F04, F10 (approval half), F11 and F12 are matched or have a recorded deliberate difference, and the rest are marked not applicable with a reason
 - [ ] 5.4 Run the full quality gate before merge: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports` and `uv run pytest`; verify all pass

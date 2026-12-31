@@ -24,95 +24,32 @@
 - `audit_event` columns in slice 1 are exactly `id, entity_type, entity_id, action, old_status, new_status, occurred_at, utc_offset`; no `changed_by`, actor or `details`. Accepted create contract, create release and approve write one row each in the same transaction. Rejected requests and `BMXAA0724W` warnings write none. The application role (`app_role`) has only `SELECT, INSERT` on `audit_event`, no `DELETE` on contracts or releases; migrations run as the owner role through `MIGRATION_DATABASE_URL`; the app connects through `DATABASE_URL`.
 - The `Contract` aggregate in `contract.py` imports no FastAPI, SQLAlchemy, Pydantic or `app.database`. Handlers depend on the `ContractRepository` Protocol, never on SQLAlchemy. One use case per module; no base handler or base repository.
 - Quality gate: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports`, `uv run pytest`. Docker is required for Testcontainers integration tests. Every task ends with a commit.
-- Before requesting merge, produce a flowchart derived from the implemented code and compare it with F01–F22 in `C:\Users\KHOI-NGUYEN\Documents\MaximoContractsLab\EVIDENCE_REPORT.md` §13 in `docs/verification/slice-1-flowchart-comparison.md`.
+- Before requesting merge, produce a flowchart derived from the implemented code and compare it with F01–F22 in `docs/evidence/maximo-contracts-lab/EVIDENCE_REPORT.md` §13 in `docs/verification/slice-1-flowchart-comparison.md`.
 
 ## Review Focus
 
-1. **Amount ceiling and overflow** — a user entering the largest allowed amount or more expects the ceiling stored cleanly and anything above it rejected as 422 `INVALID_INPUT`, never a database overflow 500. Tests `test_create_contract_accepts_contract_money_ceiling_and_rejects_above` (Task 7) and `test_create_release_accepts_contract_money_ceiling_and_rejects_above` (Task 8) pin `9,999,999,999.99` accepted and `10,000,000,000.00` rejected.
-2. **Time-zone offsets beyond whole hours** — a user in a half-hour zone expects `+05:30` to work while an offset with seconds is rejected. Test `test_create_contract_accepts_half_hour_offset_and_rejects_offset_with_seconds` (Task 7) pins `utc_offset` 330 for `+05:30` and 422 for `+05:30:30`.
-3. **Approve request body variants** — a client sending no body or `{}` should get the default `confirm_overrun: false`, while malformed JSON or a non-boolean `confirm_overrun` should get 422 `INVALID_INPUT`, not 500. Tests in `test_approve_release_request_edge_cases` (Task 9) pin all four.
-4. **Confirmation must not bypass a hard maximum** — a client sending `confirm_overrun: true` on a non-exceedable contract that would exceed the maximum expects 422 `BMXAA3229E` and a release that stays WAPPR, not approval. Test `test_confirm_overrun_true_does_not_bypass_hard_maximum` (Task 9) pins it.
-5. **Enum case and typos** — a client sending `"blanket"` or `"UNKNOWN"` for `type` expects 422 `INVALID_INPUT`, not silent coercion. Test `test_create_contract_rejects_unknown_or_wrong_case_type` (Task 7) pins both.
+1. **Amount ceiling and overflow** — a user entering the largest allowed amount or more expects the ceiling stored cleanly and anything above it rejected as 422 `INVALID_INPUT`, never a database overflow 500. The `create_contract.feature` scenarios "A contract at zero limits and the storage ceiling is accepted" and "A contract limit above the storage range is rejected", and the `create_release.feature` scenario "A release above the storage range is rejected", pin `9,999,999,999.99` accepted and `10,000,000,000.00` rejected (Tasks 7 and 8).
+2. **Time-zone offsets beyond whole hours** — a user in a half-hour zone expects `+05:30` to work while an offset with seconds is rejected. The `create_contract.feature` scenarios "A half-hour offset is accepted" and "A contract offset with seconds is rejected" (Task 7) pin `utc_offset` 330 for `+05:30` and 422 for `+05:30:30`.
+3. **Approve request body variants** — a client sending no body or `{}` should get the default `confirm_overrun: false`, while malformed JSON or a non-boolean `confirm_overrun` should get 422 `INVALID_INPUT`, not 500. Test `test_approve_release_request_edge_cases` (Task 9) pins all four.
+4. **Confirmation must not bypass a hard maximum** — a client sending `confirm_overrun: true` on a non-exceedable contract that would exceed the maximum expects 422 `BMXAA3229E` and a release that stays WAPPR, not approval. The `approve_release_rules.feature` scenario "Confirmation does not bypass a hard maximum" (Task 9) pins it.
+5. **Enum case and typos** — a client sending `"blanket"` or `"UNKNOWN"` for `type` expects 422 `INVALID_INPUT`, not silent coercion. The `create_contract.feature` scenarios "A wrong-case contract type is rejected" and "An unknown contract type is rejected" (Task 7) pin both.
 
 ---
 
-### Task 1: Seven-Scenario Acceptance Feature and Python 3.15.0 Project Foundation
+### Task 1: Acceptance Feature Files and Python 3.15.0 Project Foundation
 
 **Files:**
-- Create: `tests/integration/features/approve_release.feature`, `.python-version`, `pyproject.toml`, `.gitignore`, `.env.example`, `docker-compose.yml`, `README.md`, `.github/workflows/ci.yml`, `src/app/__init__.py`
+- Create: `tests/integration/features/approve_release.feature`, `tests/integration/features/approve_release_rules.feature`, `tests/integration/features/create_contract.feature`, `tests/integration/features/create_release.feature`, `tests/integration/features/release_concurrency.feature`, `tests/integration/features/audit_trail.feature`, `tests/integration/features/audit_role.feature`, `.python-version`, `pyproject.toml`, `.gitignore`, `.env.example`, `docker-compose.yml`, `README.md`, `.github/workflows/ci.yml`, `src/app/__init__.py`
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: the seven-scenario acceptance feature at `tests/integration/features/approve_release.feature` (the first deliverable, before any code), an installed `app` package on Python 3.15.0, uv lockfile, Postgres Compose service, and configured Ruff, pytest, ty and import-linter.
+- Produces: the seven slice 1 acceptance feature files copied verbatim from the spec's Gherkin blocks (the first deliverables, before any code; `approve_release.feature` is the seven-scenario first feature), an installed `app` package on Python 3.15.0, uv lockfile, Postgres Compose service, and configured Ruff, pytest, ty and import-linter.
 
-- [ ] **Step 1: Author the seven-scenario acceptance feature first**
+- [ ] **Step 1: Author the slice 1 acceptance feature files first**
 
-Create `tests/integration/features/approve_release.feature` from the supplied version (2) feature plus the exact-maximum scenario:
+Create `tests/integration/features/approve_release.feature`, `approve_release_rules.feature`, `create_contract.feature`, `create_release.feature`, `release_concurrency.feature`, `audit_trail.feature` and `audit_role.feature` by copying their Gherkin blocks verbatim from the spec section `Acceptance scenarios and open items` (each under its matching heading). Do not copy `slice2_cancel_costs.feature` in slice 1.
 
-```gherkin
-Feature: Approve a release PO
-  Behaviour observed in a Maximo 7.6.1.2 sandbox. All limits compare pretax amounts.
-
-  Scenario: Release over the single-release cap is rejected
-    Given an approved BLANKET contract with maximum 1000 and release cap 500
-    When I approve a release of 600 with tax 36
-    Then the approval is rejected with "BMXAA3231E"
-
-  Scenario: Release over the contract maximum is rejected
-    Given an approved PURCHASE contract with maximum 150 and release cap 100
-    And the contract cannot exceed its maximum
-    And a release of 100 is approved
-    When I approve a release of 100 with tax 6
-    Then the approval is rejected with "BMXAA3229E"
-    And the release is still "WAPPR"
-
-  Scenario: An exceedable contract only warns
-    Given an approved BLANKET contract with maximum 350 and release cap 250
-    And the contract can exceed its maximum
-    And a release of 200 is approved
-    When I approve a release of 200 with tax 12
-    Then I am warned with "BMXAA0724W"
-    When I confirm the warning
-    Then the release is "APPR"
-
-  # Native gap: Maximo does not recheck expiry at approval.
-  # If you choose to be stricter than Maximo, change the outcome to rejected.
-  @maximo_gap
-  Scenario: A release created before expiry can be approved after it
-    Given an approved BLANKET contract that ends on 2026-12-28
-    And a release of 100 was created on 2026-12-28
-    When I approve the release on 2026-12-29
-    Then the release is "APPR"
-
-  Scenario: An unapproved release does not consume the contract maximum
-    Given an approved BLANKET contract with maximum 1000 and release cap 1000
-    And the contract cannot exceed its maximum
-    And a release of 600 is waiting approval
-    When I approve a release of 500
-    Then the release is "APPR"
-    And the contract has committed cost 500
-    And the contract has amount remaining 500
-    And the 600 release is still "WAPPR"
-
-  # Evidence: contract 1092 rev 1, PO 1135.
-  Scenario: A release exactly at the single-release cap is approved
-    Given an approved PURCHASE contract with maximum 150 and release cap 100
-    And the contract cannot exceed its maximum
-    When I approve a release of 100 with tax 6
-    Then the release is "APPR"
-
-  # Evidence: contract 1100, PO 1154 approved at the exact maximum while PO 1155 is APPR.
-  Scenario: A release landing exactly on the contract maximum is approved
-    Given an approved BLANKET contract with maximum 1000 and release cap 1000
-    And the contract cannot exceed its maximum
-    And a release of 500 is approved
-    When I approve a release of 500
-    Then the release is "APPR"
-    And the contract has committed cost 1000
-    And the contract has amount remaining 0
-```
-
-Verify the file contains exactly seven `Scenario:` lines.
+Verify `approve_release.feature` contains exactly seven `Scenario:` lines and the `@maximo_gap` tag, and the seven slice 1 feature files contain 57 `Scenario:` lines in total. No step definitions or service code exist yet.
 
 - [ ] **Step 2: Create the pinned project**
 
@@ -145,8 +82,8 @@ Expected: sync succeeds, Python prints `Python 3.15.0`, `ruff check` reports no 
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add tests/integration/features/approve_release.feature .python-version pyproject.toml uv.lock .gitignore .env.example docker-compose.yml README.md .github/workflows/ci.yml src/app/__init__.py
-git commit -m "test: author slice 1 acceptance feature and scaffold python 3.15 project"
+git add tests/integration/features/approve_release.feature tests/integration/features/approve_release_rules.feature tests/integration/features/create_contract.feature tests/integration/features/create_release.feature tests/integration/features/release_concurrency.feature tests/integration/features/audit_trail.feature tests/integration/features/audit_role.feature .python-version pyproject.toml uv.lock .gitignore .env.example docker-compose.yml README.md .github/workflows/ci.yml src/app/__init__.py
+git commit -m "test: author slice 1 acceptance features and scaffold python 3.15 project"
 ```
 
 ---
@@ -452,9 +389,9 @@ git commit -m "feat: add SQL contract repository with row locking"
 ### Task 7: Create Contract Use Case
 
 **Files:**
-- Create: `src/app/features/contracts/schemas.py`, `src/app/features/contracts/create_contract.py`, `src/app/dependencies.py`, `tests/unit/fakes.py`, `tests/integration/helpers.py`
-- Modify: `src/app/main.py` to include the create-contract router, `tests/integration/conftest.py` to add the app fixtures
-- Test: `tests/unit/test_create_contract_handler.py`, `tests/integration/test_create_contract.py`
+- Create: `src/app/features/contracts/schemas.py`, `src/app/features/contracts/create_contract.py`, `src/app/dependencies.py`, `tests/unit/fakes.py`, `tests/integration/features/steps/__init__.py`, `tests/integration/features/steps/support.py`, `tests/integration/features/steps/create_contract_steps.py`, `tests/integration/features/conftest.py`, `tests/integration/features/test_create_contract.py`
+- Modify: `src/app/main.py` to include the create-contract router; `tests/integration/conftest.py` to add the app fixtures
+- Test: `tests/unit/test_create_contract_handler.py`, `tests/integration/features/create_contract.feature` (authored in Task 1)
 
 **Interfaces:**
 - Consumes: `Contract`, `ContractErrors`, `ContractRepository`, `Clock`, `format_money`, `format_timestamp`, `Error`, `Result`, `AuditEvent`, `error_response`, `logged`.
@@ -467,31 +404,18 @@ git commit -m "feat: add SQL contract repository with row locking"
   - dependencies `get_session`, `get_contract_repository`, `get_clock`, `get_create_contract_handler`.
   - `tests/unit/fakes.py`: `FixedClock` (mutable `now()` value, defaults to a UTC aware datetime) and `FakeContractRepository` implementing `ContractRepository` with in-memory `contracts`, `audit_events`, `committed` flag, id counters, and the same method names as the Protocol.
   - `tests/integration/conftest.py` additional fixtures: `clock` (a `FixedClock`), `app` (`create_app(database_url=app_url, clock=clock)`) and `client` (`TestClient(app)`).
-  - test helpers `create_contract(client, **overrides)` and `create_release(client, contract_id, pretax, tax=0)` using valid defaults.
+  - `tests/integration/features/steps/support.py`: shared request builders, API call helpers and context helpers. `tests/integration/features/steps/create_contract_steps.py`: step definitions for `create_contract.feature`. `tests/integration/features/conftest.py` lists `pytest_plugins = ["tests.integration.features.steps.create_contract_steps"]` and grows by one step module per BDD task. `tests/integration/features/test_create_contract.py` calls `scenarios("create_contract.feature")`.
 
-- [ ] **Step 1: Write failing handler and integration tests**
+- [ ] **Step 1: Write failing handler unit tests and create-contract step definitions**
 
 `tests/unit/test_create_contract_handler.py` asserts the handler creates a contract with status APPR, calls `add_contract`, writes one contract CREATE audit event with new status APPR and NULL old status, and calls `commit`. A handler with a failing audit insert does not commit and propagates the error.
 
-`tests/integration/test_create_contract.py` covers:
+Create the integration app fixtures (`clock`, `app`, `client`), the pytest-bdd wiring, and step definitions covering every phrase in `create_contract.feature`: request builders for BLANKET/PRICE/PURCHASE (defaults maximum 1000, release cap 500, Vietnam window `2026-12-31T00:00:00+07:00` to `2027-01-01T00:00:00+07:00`, `can_exceed` false); creating the contract through `POST /contracts`; response status, error code, contract status, id, formatted limits and window, offset minutes, and release creation enabled/disabled. Steps are thin API delegates and contain no domain policy.
 
-- `test_create_contract_returns_201_object_with_vi_money_and_utc_timestamps`: BLANKET, true, 1000.00, 500.00, false, `2026-12-31T00:00:00+07:00` to `2027-01-01T00:00:00+07:00` -> 201; `max_amount` `"1.000,00 ₫"`, `max_release_amount` `"500,00 ₫"`, `start_at` `"2026-12-30T17:00:00Z"`, `end_at` `"2026-12-31T17:00:00Z"`, `utc_offset` 420; second contract gets a different `id`.
-- `test_create_contract_rejects_type_flag_mismatch`: BLANKET with false and PRICE with true -> 422 `INVALID_INPUT`; PURCHASE with true and with false -> 201.
-- `test_create_contract_rejects_bad_limits_and_missing_limits`: missing `max_release_amount`, `-1`, `"100.001"`, `"1.000,00 ₫"`, `10000000000.00` -> 422 `INVALID_INPUT`.
-- `test_create_contract_accepts_contract_money_ceiling_and_zero`: `9,999,999,999.99` and `0` accepted; response money formatted.
-- `test_create_contract_rejects_bad_window`: naive start_at, +07:00 vs +00:00 mismatch, end equal to start, end before start -> 422 `INVALID_INPUT`.
-- `test_create_contract_accepts_half_hour_offset_and_rejects_offset_with_seconds`: `+05:30` accepted with `utc_offset` 330; `+05:30:30` -> 422 `INVALID_INPUT`.
-- `test_create_contract_rejects_unknown_or_wrong_case_type`: `"blanket"` and `"UNKNOWN"` -> 422 `INVALID_INPUT`.
-- `test_create_contract_writes_audit_event`: row entity_type `contract`, entity_id id, action `CREATE`, old_status NULL, new_status `APPR`, occurred_at clock UTC, utc_offset 420, and no actor field.
-- `test_create_contract_ignores_x_user_header`: a request with `X-User: alice` still returns 201 and its audit row has the eight slice 1 fields only.
-- `test_create_contract_audit_list_has_no_details_column`: schema query already covered in Task 5; here read an event row and assert columns are the nine.
+Run: `uv run pytest tests/unit/test_create_contract_handler.py tests/integration/features/test_create_contract.py -v`
+Expected: FAIL because the command, handler, endpoint and dependencies do not exist.
 
-- [ ] **Step 2: Run to verify failure**
-
-Run: `uv run pytest tests/unit/test_create_contract_handler.py tests/integration/test_create_contract.py -v`
-Expected: FAIL because the command, handler, endpoint, schemas and dependencies do not exist.
-
-- [ ] **Step 3: Implement command validation, handler, endpoint and wiring**
+- [ ] **Step 2: Implement command validation, handler, endpoint and wiring**
 
 Validation in `CreateContractCommand`: money fields call `validate_money`; `model_validator` enforces `create_release` lock (`BLANKET` true, `PRICE` false, `PURCHASE` either), explicit equal offsets in whole minutes, and `end_at > start_at`. `utc_offset_minutes` is `int(start_at.utcoffset().total_seconds() // 60)`.
 
@@ -499,105 +423,89 @@ Handler stores `start_at`/`end_at` converted to UTC, status `APPR`, calls `add_c
 
 Endpoint calls the handler with the body only and returns `error_response(result.error)` or `ContractResponse.from_domain(result.value)`. `dependencies.py` yields a `Session` from `request.app.state.session_factory` (rollback on exception), builds `SqlContractRepository` and `SystemClock`/app clock. Register `create_contract.router` in `create_app`.
 
-- [ ] **Step 4: Run the tests**
+- [ ] **Step 3: Run the handler unit tests and the create-contract feature**
 
-Run: `uv run pytest tests/unit/test_create_contract_handler.py tests/integration/test_create_contract.py -v`
-Expected: PASS.
+Run: `uv run pytest tests/unit/test_create_contract_handler.py tests/integration/features/test_create_contract.py -v`
+Expected: PASS for all `create_contract.feature` scenarios.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 4: Commit**
 
 ```powershell
-git add src/app/features/contracts/schemas.py src/app/features/contracts/create_contract.py src/app/dependencies.py src/app/main.py tests/unit/test_create_contract_handler.py tests/integration/helpers.py tests/integration/test_create_contract.py
-git commit -m "feat: add create contract endpoint and audit"
+git add src/app/features/contracts/schemas.py src/app/features/contracts/create_contract.py src/app/dependencies.py src/app/main.py tests/unit/fakes.py tests/unit/test_create_contract_handler.py tests/integration/conftest.py tests/integration/features/conftest.py tests/integration/features/steps tests/integration/features/test_create_contract.py
+git commit -m "feat: add create contract endpoint and bdd steps"
 ```
 
 ---
-
 ### Task 8: Create Release Use Case
 
 **Files:**
-- Create: `src/app/features/contracts/create_release.py`, `tests/unit/test_create_release_handler.py`, `tests/integration/test_create_release.py`
-- Modify: `src/app/dependencies.py`, `src/app/main.py`
+- Create: `src/app/features/contracts/create_release.py`, `tests/unit/test_create_release_handler.py`, `tests/integration/features/steps/create_release_steps.py`, `tests/integration/features/test_create_release.py`
+- Modify: `src/app/dependencies.py`, `src/app/main.py`, `tests/integration/features/conftest.py` (register the new step module)
+- Test: `tests/integration/features/create_release.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response`, `logged`, helpers from Task 7.
+- Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response`, `logged`, the Task 7 fixtures and `steps/support.py` helpers.
 - Produces:
   - `CreateReleaseCommand` with required `pretax_amount`, `tax` validated by `validate_money`.
   - `CreateReleaseHandler(repository, clock)` with `handle(contract_id: int, command: CreateReleaseCommand) -> Result[Release, Error]`.
-  - `POST /contracts/{contract_id}/releases` returning 201 `ReleaseResponse` or error `JSONResponse`.
+  - `POST /contracts/{contract_id}/releases` returning 201 `ReleaseResponse` or error `JSONResponse`; no user header.
   - dependency `get_create_release_handler`.
+  - `tests/integration/features/steps/create_release_steps.py` step definitions and `test_create_release.py` calling `scenarios("create_release.feature")`.
 
-- [ ] **Step 1: Write failing handler and integration tests**
+- [ ] **Step 1: Write failing handler unit tests and create-release step definitions**
 
 `tests/unit/test_create_release_handler.py`: unknown contract -> `NOT_FOUND` 404, no audit, no commit; not started/expired/disabled -> domain errors, no add, no audit, no commit; active success -> `add_release`, one release CREATE audit event (old NULL, new WAPPR, entity release), `commit`; release_no/status from domain.
 
-`tests/integration/test_create_release.py` covers:
+Step definitions cover every phrase in `create_release.feature`: approved BLANKET and PRICE contracts (using `steps/support.py` to call `POST /contracts`), "another approved ... contract", waiting and approved releases via `POST /contracts/{id}/releases`, the service clock (`FixedClock` on the app), creating a release with tax, "another release", missing tax, locale-formatted or out-of-range amounts, expired/not-started/PRICE/unknown contract cases, and the start/end boundary with the clock. Steps assert the 201 response fields or the error status and code; they contain no domain rules. Register the step module in `tests/integration/features/conftest.py`.
 
-- `test_first_second_and_other_contract_release_numbers`: contract A releases 1 then 2; contract B release 1; response `status` WAPPR, `approved_at` null, generated `id`, `contract_id`, money strings, UTC `created_at`.
-- `test_create_release_rejects_missing_or_bad_money`: missing tax, negative, `"100.001"`, locale-formatted `"500.000,00 ₫"`, `10000000000.00` -> 422 `INVALID_INPUT`; `0` and `9,999,999,999.99` accepted.
-- `test_create_release_accepts_contract_money_ceiling_and_rejects_above`: as Review Focus.
-- `test_create_release_check_order`: unknown contract 404 `NOT_FOUND`; future start 422 `BMXAA0767E`; expired 422 `BMXAA0775E`; active PRICE (create_release false) 422 `RELEASE_NOT_ALLOWED`; expired PRICE 422 `BMXAA0775E`.
-- `test_create_release_active_window_boundaries`: clock at `start_at` allowed; clock at `end_at` rejected `BMXAA0775E`.
-- `test_create_release_writes_audit_event`: row entity release, CREATE, NULL to WAPPR, occurred_at clock, utc_offset contract offset, and no actor field.
-
-- [ ] **Step 2: Run to verify failure**
-
-Run: `uv run pytest tests/unit/test_create_release_handler.py tests/integration/test_create_release.py -v`
+Run: `uv run pytest tests/unit/test_create_release_handler.py tests/integration/features/test_create_release.py -v`
 Expected: FAIL because the module, handler and route do not exist.
 
-- [ ] **Step 3: Implement the use case and wire it**
+- [ ] **Step 2: Implement the use case and wire it**
 
-Handler: `now = clock.now().astimezone(UTC)`; `contract = repository.get_for_update(contract_id)`; if None return `contract_not_found`; `result = contract.create_release(now=now, pretax_amount=command.pretax_amount, tax=command.tax)`; if error return it; `release = repository.add_release(result.value)`; add `AuditEvent(entity_type="release", entity_id=release.id, action="CREATE", old_status=None, new_status="WAPPR", occurred_at=now, utc_offset=contract.utc_offset)`; `commit()`; return ok(release). Wrap `handle` in `@logged`. Endpoint returns 201 `ReleaseResponse.from_domain`. Register router.
+Handler: `now = clock.now().astimezone(UTC)`; `contract = repository.get_for_update(contract_id)`; if None return `contract_not_found`; `result = contract.create_release(now=now, pretax_amount=command.pretax_amount, tax=command.tax)`; if error return it; `release = repository.add_release(result.value)`; add `AuditEvent(entity_type="release", entity_id=release.id, action="CREATE", old_status=None, new_status="WAPPR", occurred_at=now, utc_offset=contract.utc_offset)`; `commit()`; return ok(release). Wrap `handle` in `@logged`. Endpoint returns 201 `ReleaseResponse.from_domain`. Register the router and dependency.
 
-- [ ] **Step 4: Run the tests**
+- [ ] **Step 3: Run the handler unit tests and the create-release feature**
 
-Run: `uv run pytest tests/unit/test_create_release_handler.py tests/integration/test_create_release.py -v`
-Expected: PASS.
+Run: `uv run pytest tests/unit/test_create_release_handler.py tests/integration/features/test_create_release.py -v`
+Expected: PASS for all `create_release.feature` scenarios.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 4: Commit**
 
 ```powershell
-git add src/app/features/contracts/create_release.py src/app/dependencies.py src/app/main.py tests/unit/test_create_release_handler.py tests/integration/test_create_release.py
-git commit -m "feat: add create release endpoint and audit"
+git add src/app/features/contracts/create_release.py src/app/dependencies.py src/app/main.py tests/unit/test_create_release_handler.py tests/integration/features/conftest.py tests/integration/features/steps/create_release_steps.py tests/integration/features/test_create_release.py
+git commit -m "feat: add create release endpoint and bdd steps"
 ```
 
 ---
-
-### Task 9: Approve Release Use Case and the Seven BDD Scenarios
+### Task 9: Approve Release Use Case and Approval Feature Files
 
 **Files:**
-- Create: `src/app/features/contracts/approve_release.py`, `tests/integration/features/test_approve_release.py`, `tests/integration/features/steps/__init__.py`, `tests/integration/features/steps/approve_release_steps.py`, `tests/integration/features/conftest.py`, `tests/unit/test_approve_release_handler.py`, `tests/integration/test_approve_release_api.py`
-- Modify: `src/app/dependencies.py`, `src/app/main.py`
+- Create: `src/app/features/contracts/approve_release.py`, `tests/integration/features/steps/approve_release_steps.py`, `tests/integration/features/test_approve_release.py`, `tests/integration/features/test_approve_release_rules.py`, `tests/unit/test_approve_release_handler.py`, `tests/integration/test_approve_release_api.py`
+- Modify: `src/app/dependencies.py`, `src/app/main.py`, `tests/integration/features/conftest.py` (register the new step module)
+- Test: `tests/integration/features/approve_release.feature` and `tests/integration/features/approve_release_rules.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response`, `logged`, helpers.
+- Consumes: `ContractRepository`, `Clock`, `ContractErrors`, `ReleaseResponse`, `AuditEvent`, `error_response`, `logged`, Task 7 and 8 fixtures and `steps/support.py` helpers.
 - Produces:
   - `ApproveReleaseCommand` with `confirm_overrun: bool = False`.
   - `ApproveReleaseHandler(repository, clock)` with `handle(release_id: int, command: ApproveReleaseCommand) -> Result[Release, Error]`.
-  - `POST /releases/{release_id}/approve` accepting a JSON body optionally; missing body or `{}` means `confirm_overrun: false`; returns 200 `ReleaseResponse` or error `JSONResponse`.
+  - `POST /releases/{release_id}/approve` accepting a JSON body optionally; missing body or `{}` means `confirm_overrun: false`; returns 200 `ReleaseResponse` or error `JSONResponse`; no user header.
   - dependency `get_approve_release_handler`.
+  - `tests/integration/features/steps/approve_release_steps.py` step definitions; `test_approve_release.py` calls `scenarios("approve_release.feature")`; `test_approve_release_rules.py` calls `scenarios("approve_release_rules.feature")`.
 
-- [ ] **Step 1: Write the failing BDD steps and runner against the Task 1 feature**
+- [ ] **Step 1: Write the failing BDD steps and runners**
 
-`tests/integration/features/test_approve_release.py` calls `scenarios("approve_release.feature")` and loads the steps module through `pytest_plugins = ["tests.integration.features.steps.approve_release_steps"]` in `tests/integration/features/conftest.py`. The steps use the FastAPI `TestClient` fixture with a mutable `FixedClock`; the default contract window is `2026-12-01T00:00:00+07:00` to `2027-01-31T00:00:00+07:00` at now `2026-12-31T09:00:00+07:00`, unless the scenario states dates. For the expiry scenario: contract start `2026-12-28T00:00:00+07:00`, end `2026-12-29T00:00:00+07:00` (end date 28 December inclusive), release created at `2026-12-28T10:00:00+07:00`, approval at `2026-12-29T09:17:29+07:00`.
+Step definitions cover every phrase in `approve_release.feature` and `approve_release_rules.feature`: creating approved BLANKET/PURCHASE contracts through `POST /contracts`; "the contract cannot/can exceed its maximum"; approved and waiting releases via `POST /contracts/{id}/releases`; "When I approve a release of N with tax T", "with overrun confirmed", "When I confirm the warning", "When I approve that release again", "When I approve a release that does not exist"; rejections and warnings asserting status and code; release status and absence of approval time from the response or DB; committed cost and remaining amount from the owner Postgres connection; "the 600 release is still WAPPR" by release amount; the expiry scenario with contract ending 2026-12-28, release created 2026-12-28T10:00:00+07:00 and approval at 2026-12-29T09:17:29+07:00. Steps are thin API delegates; domain rules stay in `contract.py`.
 
-Context holds `contract_id`, `release_id`, `release_ids_by_amount`, `response` and clock. Steps map phrases to API calls: `Given an approved ... contract with maximum X and release cap Y` creates the contract via `POST /contracts` with the type, limits, `create_release` true for BLANKET/PURCHASE, and the default window; `And the contract cannot/can exceed its maximum` sets `can_exceed`; `And a release of N is approved` creates then approves a release; `And a release of N is waiting approval` creates it; `When I approve a release of N with tax T` creates the release and calls `POST /releases/{id}/approve`; `Then the approval is rejected with "CODE"` asserts 422 and body code; `Then I am warned with "CODE"` asserts 409 and body code; `When I confirm the warning` repeats the same release approval with `{"confirm_overrun": true}`; `Then the release is "STATUS"` asserts 200 and body status; `And the release is still "STATUS"` checks the last release row in the DB; `And the contract has committed cost N` sums APPR pretax in `releases` for the contract via the owner connection; `And the contract has amount remaining N` is `contracts.max_amount - committed`; `And the N release is still "WAPPR"` checks the release created for that amount via the DB.
-
-Run: `uv run pytest tests/integration/features/test_approve_release.py -v`
+Run: `uv run pytest tests/integration/features/test_approve_release.py tests/integration/features/test_approve_release_rules.py -v`
 Expected: FAIL because the approve route does not exist.
 
-- [ ] **Step 2: Write failing handler and API edge tests**
+- [ ] **Step 2: Write failing handler unit tests and the approve body edge test**
 
 `tests/unit/test_approve_release_handler.py` asserts: unknown release -> `NOT_FOUND` 404, no commit; domain rejection/warning returns the error and calls no `update_release`, no `add_audit_event`, no `commit`; success calls `update_release`, writes one release `STATUS_CHANGE` audit row (`old_status="WAPPR"`, `new_status="APPR"`, entity release, occurred_at clock, utc_offset contract offset), commits, returns APPR with `approved_at == now`; `@logged` logs rejections.
 
-`tests/integration/test_approve_release_api.py` covers:
-
-- `test_approve_release_request_edge_cases`: approving a hard-limit failure with no body and with `{}` both returns the same 422 `BMXAA3229E` (default `confirm_overrun` false); malformed JSON and `{"confirm_overrun": "yes"}` return 422 `INVALID_INPUT`; an overrun with `{}` returns 409 `BMXAA0724W`.
-- `test_approving_twice_returns_not_waiting`: first approval 200 APPR, second 409 `NOT_WAITING`; approved_at unchanged.
-- `test_unknown_release_approval_returns_not_found`: 404 `NOT_FOUND`.
-- `test_approval_writes_status_change_audit_and_warning_writes_none`: success adds one STATUS_CHANGE row; a `BMXAA0724W` warning adds none; another rejected approval adds none.
-- `test_approve_message_uses_vi_money`: over-cap message names vi-VN amounts.
-- `test_confirm_overrun_true_does_not_bypass_hard_maximum`: a non-exceedable over-max approval with `{"confirm_overrun": true}` returns 422 `BMXAA3229E` and the release stays WAPPR.
+`tests/integration/test_approve_release_api.py` holds only the request-body edge cases that are not feature phrases: `test_approve_release_request_edge_cases` sends an approval with no body and with `{}` on a hard-maximum failure and expects 422 `BMXAA3229E` both times (default `confirm_overrun` false); malformed JSON and `{"confirm_overrun": "yes"}` expect 422 `INVALID_INPUT`; an overrun approval with `{}` expects 409 `BMXAA0724W`.
 
 Run: `uv run pytest tests/unit/test_approve_release_handler.py tests/integration/test_approve_release_api.py -v`
 Expected: FAIL.
@@ -624,126 +532,104 @@ repository.commit()
 return Result.ok(release)
 ```
 
-Wrap `handle` in `@logged`. Endpoint declares an optional body defaulting to `ApproveReleaseCommand()` so a missing body or `{}` gives `confirm_overrun=False`; FastAPI's validation produces 422 `INVALID_INPUT` for wrong types. Register the router and add `get_approve_release_handler` in `dependencies.py`.
+Wrap `handle` in `@logged`. Endpoint declares an optional body defaulting to `ApproveReleaseCommand()` so a missing body or `{}` gives `confirm_overrun=False`; FastAPI's validation produces 422 `INVALID_INPUT` for wrong types. Register the router and `get_approve_release_handler`; add the step module to `tests/integration/features/conftest.py`.
 
-- [ ] **Step 4: Run the unit, API and BDD tests**
+- [ ] **Step 4: Run the unit, edge and BDD tests**
 
-Run: `uv run pytest tests/unit/test_approve_release_handler.py tests/integration/test_approve_release_api.py tests/integration/features/test_approve_release.py -v`
-Expected: PASS, including all seven scenarios and the `@maximo_gap` scenario.
+Run: `uv run pytest tests/unit/test_approve_release_handler.py tests/integration/test_approve_release_api.py tests/integration/features/test_approve_release.py tests/integration/features/test_approve_release_rules.py -v`
+Expected: PASS, including all seven `approve_release.feature` scenarios (with the `@maximo_gap` scenario) and all `approve_release_rules.feature` scenarios.
 
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add src/app/features/contracts/approve_release.py src/app/dependencies.py src/app/main.py tests/unit/test_approve_release_handler.py tests/integration/test_approve_release_api.py tests/integration/features
-git commit -m "feat: add release approval endpoint with seven bdd scenarios"
+git add src/app/features/contracts/approve_release.py src/app/dependencies.py src/app/main.py tests/unit/test_approve_release_handler.py tests/integration/test_approve_release_api.py tests/integration/features/conftest.py tests/integration/features/steps/approve_release_steps.py tests/integration/features/test_approve_release.py tests/integration/features/test_approve_release_rules.py
+git commit -m "feat: add release approval endpoint and bdd steps"
 ```
 
 ---
-
-### Task 10: Audit Failure Rollback Integration Tests
+### Task 10: Audit Trail Behaviour and Rollback via BDD
 
 **Files:**
-- Test: `tests/integration/test_audit_failure.py`
-- Modify: the handler/session dependency only if the tests expose a rollback defect
+- Create: `tests/integration/features/steps/audit_trail_steps.py`, `tests/integration/features/test_audit_trail.py`
+- Modify: `tests/integration/features/conftest.py` (register the new step module); the session dependency or handlers only if the rollback scenario exposes a defect
+- Test: `tests/integration/features/audit_trail.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: the app factory, the session dependency and the real Postgres fixture.
-- Produces: proof that a failed audit insert rolls back the contract and release changes.
+- Consumes: `app`, `client`, `owner_engine`, `clock`, the Task 7 API helpers and the shared step phrases from `create_contract_steps.py` and `approve_release_steps.py`.
+- Produces: step definitions for `audit_trail.feature` and `test_audit_trail.py` calling `scenarios("audit_trail.feature")`.
 
-- [ ] **Step 1: Write the failing-then-passing integration tests**
+- [ ] **Step 1: Write the audit-trail step definitions**
 
-Using the owner engine, create a PL/pgSQL trigger function that raises `EXCEPTION 'audit unavailable'` and attach it as `BEFORE INSERT ON audit_event`. With `TestClient(app, raise_server_exceptions=False)`:
+Cover every phrase in `audit_trail.feature`: querying `audit_event` as the owner for the contract or release just created and asserting the single CREATE or STATUS_CHANGE row, old and new status, `occurred_at` and `utc_offset`; remembering the total row count and asserting it unchanged after a rejection or `BMXAA0724W` warning; sending `X-User` on the next request and ignoring it; inspecting `information_schema.columns` for exactly the eight slice 1 columns; forcing audit inserts to fail by creating a PL/pgSQL `BEFORE INSERT ON audit_event` trigger function that raises, with cleanup dropping the trigger and function; asserting `contracts` has no row after the failed create. Register the step module in `tests/integration/features/conftest.py`.
 
-- `test_create_contract_rolls_back_when_audit_insert_fails`: POST a valid contract returns 500 with body `{"code": "INTERNAL_ERROR", ...}` and `SELECT count(*) FROM contracts` is 0.
-- `test_approve_release_rolls_back_when_audit_insert_fails`: first create contract and release with the trigger absent, install the trigger, POST approve returns 500 `INTERNAL_ERROR`; the release row is still WAPPR with `approved_at` NULL and the audit row count is unchanged.
+Run: `uv run pytest tests/integration/features/test_audit_trail.py -v`
+Expected: PASS. If the rollback scenario fails, fix the session dependency to roll back on exceptions and keep `commit()` after a successful `add_audit_event`; rerun until PASS.
 
-Drop the trigger and function after each test in a fixture finalizer.
-
-- [ ] **Step 2: Run the tests**
-
-Run: `uv run pytest tests/integration/test_audit_failure.py -v`
-Expected: PASS. If rows remain after the failed request, fix the session dependency to roll back on exceptions and ensure `commit()` is called only after `add_audit_event` succeeds; rerun until PASS.
-
-- [ ] **Step 3: Commit**
+- [ ] **Step 2: Commit**
 
 ```powershell
-git add tests/integration/test_audit_failure.py src/app/dependencies.py src/app/features/contracts/create_contract.py src/app/features/contracts/create_release.py src/app/features/contracts/approve_release.py
-git commit -m "test: prove audit failure rolls back changes"
+git add tests/integration/features/conftest.py tests/integration/features/steps/audit_trail_steps.py tests/integration/features/test_audit_trail.py src/app/dependencies.py src/app/features/contracts/create_contract.py src/app/features/contracts/create_release.py src/app/features/contracts/approve_release.py
+git commit -m "test: add audit trail bdd steps and rollback proof"
 ```
 
 ---
-
-### Task 11: Concurrency Integration Tests
+### Task 11: Concurrency Feature via BDD
 
 **Files:**
-- Test: `tests/integration/test_concurrency.py`
-- Modify: the repository, aggregate or handlers only if the tests expose a locking defect
+- Create: `tests/integration/features/steps/concurrency_steps.py`, `tests/integration/features/test_release_concurrency.py`
+- Modify: `tests/integration/features/conftest.py` (register the new step module); repository, aggregate or handlers only if the feature exposes a locking defect
+- Test: `tests/integration/features/release_concurrency.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: `app.state.session_factory`, `ApproveReleaseHandler`, `CreateReleaseHandler`, `SqlContractRepository`, `FixedClock`, and API helpers for seeding contracts and releases.
-- Produces: threaded real-Postgres tests proving serialization per contract.
+- Consumes: `app.state.session_factory`, `ApproveReleaseHandler`, `CreateReleaseHandler`, `SqlContractRepository`, `FixedClock`, and the API helpers for seeding contracts and releases.
+- Produces: step definitions for `release_concurrency.feature` and `test_release_concurrency.py` calling `scenarios("release_concurrency.feature")`.
 
-- [ ] **Step 1: Write the concurrency tests**
+- [ ] **Step 1: Write the concurrency step definitions**
 
-Use `threading.Barrier(2)` and `ThreadPoolExecutor(max_workers=2)`. Each thread opens its own session with `with app.state.session_factory() as session:` and constructs `ApproveReleaseHandler(SqlContractRepository(session), clock)` or `CreateReleaseHandler(...)`. Each worker waits on the barrier immediately before `.handle(...)`.
+Cover every phrase in `release_concurrency.feature`. Seed contracts and releases through the API helpers. Run concurrent operations with `threading.Barrier(2)` and `ThreadPoolExecutor(max_workers=2)`; each thread opens its own session with `with app.state.session_factory() as session:` and constructs `ApproveReleaseHandler(SqlContractRepository(session), clock)` or `CreateReleaseHandler(...)`, waiting on the barrier before `.handle(...)`. Assert "one approval succeeds and one is rejected with CODE" by sorting the two results, and assert database state (`exactly one release is "APPR"`, release numbers `{1, 2}`) through the owner connection.
 
-- `test_two_concurrent_approvals_cannot_both_breach_hard_maximum`: seed a contract maximum 1000, cap 600, `can_exceed=False` and two WAPPR releases of 600. Run both approvals concurrently. Assert exactly one result is ok with APPR and the other is an error with code `BMXAA3229E` and `http_status == 422`; assert the DB has exactly one APPR release.
-- `test_two_concurrent_approvals_of_same_release`: seed one WAPPR release of 100 within limits. Run both approvals of that release id. Assert exactly one ok APPR and one error `NOT_WAITING` 409.
-- `test_concurrent_release_creations_get_distinct_numbers`: seed an active contract with `create_release=True`. Run two `CreateReleaseHandler.handle(contract_id, CreateReleaseCommand(pretax_amount=Decimal("100"), tax=Decimal("0")))` calls concurrently. Assert both succeed and the returned `release_no` set is `{1, 2}`.
+Run: `uv run pytest tests/integration/features/test_release_concurrency.py -v`
+Expected: PASS. If both approvals pass, both fail, or both creations get the same number, verify `get_for_update` uses `with_for_update()` and `populate_existing=True`, release creation uses `get_for_update`, and the engine is READ COMMITTED; fix and rerun.
 
-- [ ] **Step 2: Run to verify and fix if needed**
-
-Run: `uv run pytest tests/integration/test_concurrency.py -v`
-Expected: PASS. If both approvals pass or both releases get the same number, verify `get_for_update` uses `with_for_update()` and `populate_existing=True`, create release uses `get_for_update`, and the engine isolation is READ COMMITTED; fix and rerun.
-
-- [ ] **Step 3: Commit**
+- [ ] **Step 2: Commit**
 
 ```powershell
-git add tests/integration/test_concurrency.py src/app/database/repository.py src/app/features/contracts/contract.py src/app/features/contracts/create_release.py src/app/features/contracts/approve_release.py
-git commit -m "test: verify contract row lock under concurrent requests"
+git add tests/integration/features/conftest.py tests/integration/features/steps/concurrency_steps.py tests/integration/features/test_release_concurrency.py src/app/database/repository.py src/app/features/contracts/contract.py src/app/features/contracts/create_release.py src/app/features/contracts/approve_release.py
+git commit -m "test: add concurrency bdd steps for contract row locking"
 ```
 
 ---
-
-### Task 12: Application Database Role Integration Tests
+### Task 12: Application Database Role via BDD
 
 **Files:**
-- Test: `tests/integration/test_audit_role.py`
-- Modify: `migrations/versions/0001_slice1_schema.py` only if grants are missing
+- Create: `tests/integration/features/steps/audit_role_steps.py`, `tests/integration/features/test_audit_role.py`
+- Modify: `tests/integration/features/conftest.py` (register the new step module); `migrations/versions/0001_slice1_schema.py` only if grants are missing
+- Test: `tests/integration/features/audit_role.feature` (authored in Task 1)
 
 **Interfaces:**
-- Consumes: `app_url`, `owner_engine`, `clean_database`.
-- Produces: proof that `app_role` is append-only on `audit_event` and cannot delete contracts or releases.
+- Consumes: `app_url`, `owner_engine`, `client`, `clean_database`.
+- Produces: step definitions for `audit_role.feature` and `test_audit_role.py` calling `scenarios("audit_role.feature")`.
 
-- [ ] **Step 1: Write the role tests**
+- [ ] **Step 1: Write the database-role step definitions**
 
-Create an engine from `app_url` and use `sqlalchemy.text`:
+Create an engine from `app_url` for the application-role steps and use `sqlalchemy.text`. Cover every phrase in `audit_role.feature`: seed one audit event and one contract with a release through the API or owner connection; application-role `UPDATE audit_event SET new_status='APPR'` and `DELETE FROM audit_event` raise `ProgrammingError` matching `permission denied` and the row remains; application-role `INSERT INTO audit_event (entity_type, entity_id, action, old_status, new_status, occurred_at, utc_offset) VALUES ('contract', 1, 'CREATE', NULL, 'APPR', now(), 420)` and a matching `SELECT` succeed; application-role `DELETE FROM contracts` and `DELETE FROM releases` raise `ProgrammingError` matching `permission denied`. Register the step module in `tests/integration/features/conftest.py`.
 
-- `test_app_role_cannot_update_or_delete_audit_event`: insert one audit row via owner connection or API; with the app-role engine, `UPDATE audit_event SET new_status='APPR'` and `DELETE FROM audit_event` each raise `ProgrammingError` matching `permission denied`; the row remains.
-- `test_app_role_can_insert_and_select_audit_event`: with the app-role engine, `INSERT INTO audit_event (entity_type, entity_id, action, old_status, new_status, occurred_at, utc_offset) VALUES ('contract', 1, 'CREATE', NULL, 'APPR', now(), 420)` succeeds and a matching `SELECT` returns it.
-- `test_app_role_cannot_delete_contracts_or_releases`: run `DELETE FROM contracts` and `DELETE FROM releases` as app role; both raise `ProgrammingError` matching `permission denied`.
+Run: `uv run pytest tests/integration/features/test_audit_role.py -v`
+Expected: PASS. If a privilege scenario fails, reconcile the grants in the migration with Global Constraints and rerun.
 
-Run: `uv run pytest tests/integration/test_audit_role.py -v`
-Expected: PASS.
-
-- [ ] **Step 2: Fix grants if needed and rerun**
-
-If any privilege test fails, reconcile the migration grants with Global Constraints and rerun until PASS.
-
-- [ ] **Step 3: Commit**
+- [ ] **Step 2: Commit**
 
 ```powershell
-git add tests/integration/test_audit_role.py migrations/versions/0001_slice1_schema.py
-git commit -m "test: verify application role audit privileges"
+git add tests/integration/features/conftest.py tests/integration/features/steps/audit_role_steps.py tests/integration/features/test_audit_role.py migrations/versions/0001_slice1_schema.py
+git commit -m "test: add audit role bdd steps for app_role privileges"
 ```
 
 ---
-
 ### Task 13: Code-Derived Flowchart and Evidence Report Comparison
 
 **Files:**
 - Create: `docs/verification/slice-1-flowchart-comparison.md`
-- Read: implemented `contract.py`, handlers, `database/repository.py`, `dependencies.py`, migration, and `C:\Users\KHOI-NGUYEN\Documents\MaximoContractsLab\EVIDENCE_REPORT.md` §13
+- Read: implemented `contract.py`, handlers, `database/repository.py`, `dependencies.py`, migration, and `docs/evidence/maximo-contracts-lab/EVIDENCE_REPORT.md` §13
 
 **Interfaces:**
 - Consumes: the implemented slice 1 code and report flowcharts F01–F22.
@@ -793,7 +679,7 @@ uv run pytest
 openspec validate contract-release-service --strict
 ```
 
-Expected: every command exits 0; pytest runs the unit, architecture/import, BDD seven-scenario, audit, role and concurrency tests against real Postgres; OpenSpec change is valid.
+Expected: every command exits 0; pytest runs the unit tests and all seven slice 1 feature files (57 scenarios, including the seven-scenario `approve_release.feature`) against real Postgres; OpenSpec change is valid.
 
 - [ ] **Step 2: Commit any fixes and confirm clean state**
 

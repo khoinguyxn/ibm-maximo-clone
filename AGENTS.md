@@ -1,71 +1,59 @@
 # Agent Working Rules
 
-<!-- Replace every placeholder in this section with project-specific facts. -->
+Project-specific rules for the contract release service. Generic engineering practices come from the installed superpowers skills; the change lifecycle comes from the OpenSpec skills. A rule already covered there is not repeated here.
 
 ## Project Context
 
-- **Project:** `<PROJECT_NAME>`
-- **Stack:** `<LANGUAGES_AND_FRAMEWORKS>`
-- **Primary source:** `<SOURCE_DIRECTORIES>`
-- **Architecture record:** `<ARCHITECTURE_DOC_OR_ADR_DIRECTORY>`
-- **Format, lint, typecheck, test:** `<PROJECT_COMMANDS>`
-- **Planning workflow:** `<OPENSPEC_OR_OTHER_WORKFLOW>`
+- **Project:** Contract Release Service, a Python clone of IBM Maximo 7.6.1.2 release-PO approval controls, in `ibm-maximo-clone`.
+- **Stack:** Python 3.15.0 (`.python-version`), FastAPI, Pydantic 2, SQLAlchemy 2.x sync with psycopg 3, Alembic, Postgres 16, pytest, pytest-bdd, Testcontainers, uv, Ruff, ty, import-linter.
+- **Primary source:** `src/app/` (`common/`, `database/`, `features/contracts/`); migrations in `migrations/versions/`; tests in `tests/unit/`, `tests/integration/` and `tests/integration/features/`.
+- **Architecture record:** canonical spec `docs/specs/contract-release-service/Contract release service spec.md`; active OpenSpec change `openspec/changes/contract-release-service/`; slice 1 plan `docs/superpowers/plans/2026-12-31-contract-release-service.md`; lab evidence copies in `docs/evidence/maximo-contracts-lab/`; domain terms in `GLOSSARY.md`.
+- **Format, lint, typecheck, test:** `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports`, `uv run pytest`; `openspec validate contract-release-service --strict`. Integration tests need Docker for Testcontainers.
 
-## Git and Change Flow
+## Slice Scope and Fixed Choices
 
-- Create a branch for every non-trivial change. Keep each commit atomic and limited to one task or subtask.
-- Do implementation work in an isolated worktree under `.worktrees/<branch-name>`. Do not edit the shared main checkout while implementing.
-- The lead integrates approved work. Merge only after the user approves the completed task, the final diff is reviewed, and relevant checks pass.
-- Use lowercase ASCII kebab-case branch names. Choose a prefix from `task`, `agent`, `fix`, `spike`, or `chore`.
-- Keep pull requests and commits free of secrets, runtime databases, logs, generated reports, and worktree metadata.
-- If the project uses OpenSpec, follow Explore, Propose, human plan review, Apply, Archive. Update task checkboxes only after their verification passes.
+- Slice 1 is API-only: `POST /contracts`, `POST /contracts/{id}/releases`, `POST /releases/{id}/approve`, plus `audit_event`. There is no dashboard or UI.
+- Do not add slice 2 or later-ticket work without a spec change and user approval: cancel, costs, expiry recheck at approval, idempotency keys, authentication, history view, audit event details table, revisions, receipts, invoices, PR and price integrity, sites, storerooms, Maximo REST behaviour.
+- Rules R1–R9 and frozen decisions D1–D5 in the canonical spec are the source of truth. Python is pinned to 3.15.0.
+- Money is `Decimal` stored as `numeric(12,2)`. Requests use plain decimal JSON numbers or strings; response and message money uses vi-VN format (`"500.000,00 ₫"`). Timestamps are UTC ISO 8601 ending in `Z`; the contract window requires explicit equal offsets in whole minutes and `end_at` is exclusive.
+- `contracts.id` is the only contract key and `releases.id` the release key; `release_no` starts at 1 per contract under the contract row lock. Unique indexes cover both primary keys and `releases(contract_id, release_no)`.
+- Slice 1 has no authentication and reads no user header. `audit_event` has exactly eight columns, with no actor or `details`.
+- Errors use `{"code", "message"}` with the codes and statuses in the spec.
 
-## Engineering Judgment
+## Architecture Boundaries
 
-### Architecture Ownership
+- `src/app/features/contracts/contract.py` is pure domain: no FastAPI, SQLAlchemy, Pydantic or `app.database` imports. `Contract` owns the money, date and status rules through `create_release` and `approve_release`; handlers never assign a status or `approved_at`.
+- Each use case is one module (`create_contract.py`, `create_release.py`, `approve_release.py`) owning its Pydantic command, thin handler and FastAPI endpoint. `dependencies.py` is the composition root.
+- `features/contracts/repository.py` defines `ContractRepository`; `database/repository.py` is its only SQL implementation. All contract row locking goes through `get_for_update`. No base handler or base repository.
+- `database/tables.py` maps the plain dataclasses with SQLAlchemy imperative mapping; `migrations/versions/0001_slice1_schema.py` owns DDL, unique indexes and `app_role` grants. The app connects as `app_role` through `DATABASE_URL`; Alembic runs as the owner through `MIGRATION_DATABASE_URL`.
 
-- Name the runtime owner, first-fix owner, canonical long-term owner, and wrong competing owners before placing behavior.
-- Keep orchestration to composition, dispatch, lifecycle, and coordination. Put reusable policy in the domain or shared core.
-- Keep vendor and protocol behavior in the concrete adapter, and keep pure validation in shared core.
+## Behaviour Scenarios and Step Definitions
 
-### Root Cause First
+- Feature files live in `tests/integration/features/*.feature`; step definitions live in `tests/integration/features/steps/` and are loaded with pytest-bdd. Copy Gherkin blocks from the spec section `Acceptance scenarios and open items`.
+- `docs/evidence/maximo-contracts-lab/features/purchase_contracts_guardrails.feature` is the 79-scenario Maximo lab record, not a service test suite. Only the spec's service scenarios become executable features; keep the lab feature unchanged as evidence.
+- Write scenarios in the business wording of `approve_release.feature`. Keep steps thin delegates: call the JSON API, and read Postgres directly only for committed or remaining amounts, audit rows, schema and database-role assertions.
+- Keep production money, date and status rules in `contract.py`, never in step definitions or test helpers. A new scenario goes in the feature file that owns its capability; do not add ad hoc test scripts for behaviour that belongs in a feature.
+- `approve_release.feature` carries exactly the seven observed scenarios; additional approval rules go in `approve_release_rules.feature`.
 
-- State the expected behavior, invariant, and what definitely did not happen before changing behavior.
-- Trace the intended action to the first unintended side effect. Fix that owner before adding downstream guards.
-- Treat lifecycle hooks, subscriptions, background work, retries, restore code, and implicit writes as suspects until proven intentional.
+## Verification and Merge Gate
 
-### Lean Test Placement
+- Before claiming a task complete, run the project quality gate above. Run `openspec validate contract-release-service --strict` after changing planning artifacts.
+- Before requesting merge, complete the flowchart comparison task: produce a flowchart from the implemented code and compare it with report flowcharts F01–F22 in `docs/verification/slice-1-flowchart-comparison.md`. This is a merge gate in addition to tests.
+- Run the installed `/style-review` skill on every Markdown file a branch adds or modifies before merging into `main`; record audited paths and findings in the merge notes.
 
-- State the invariant and its owning layer before adding a test.
-- Extend the canonical suite before creating a new suite. Add a permanent test only for an observable contract or recurring regression the existing checks miss.
-- Give each test explicit Arrange, Act, and Assert sections. Assert required outcomes rather than private call order.
-- Remove task-created probes unless they meet the permanent-test bar.
+## Active Task Branches
 
-### Hard Cut
+Change `contract-release-service` maps each OpenSpec task heading to one integration branch:
 
-- Keep one canonical shape and path. Delete superseded compatibility layers, aliases, and duplicate branches.
-- Keep a legacy exception only for concrete persisted state, an external wire format, or an existing public contract. Name that dependency explicitly.
+| Task heading | Integration branch |
+| --- | --- |
+| 1. Foundation | `task/01-foundation` |
+| 2. Domain | `task/02-domain` |
+| 3. Persistence | `task/03-persistence` |
+| 4. Slice 1 Use Cases | `task/04-slice-1-use-cases` |
+| 5. Integration and Merge Gate | `task/05-integration-and-merge-gate` |
 
-### Verification
-
-- Run the project's format check, lint, typecheck, and tests before claiming completion. Keep coverage at the configured threshold.
-- Review prose that the change adds or modifies for clarity, concision, and consistent terms.
-- Report observed results separately from inference. Do not claim an unexecuted check passed.
-
-### Behavior Scenarios
-
-- If the project uses Playwright BDD, write user-facing scenarios before changing behavior that they describe.
-- Keep steps thin and business-facing. Keep credentials and production policy out of step definitions.
-- Get approval for the proposed feature diff before implementing or changing step definitions.
-
-## Task Branch Mapping
-
-<!-- If using numbered tasks, map each task to one integration branch below. -->
-
-| Task     | Integration branch | Worktree                   |
-| -------- | ------------------ | -------------------------- |
-| `<TASK>` | `<TASK_BRANCH>`    | `.worktrees/<branch-name>` |
-
+Worktrees stay under `.worktrees/<branch-name>`. Temporary parallel agent branches use `agent/<NN>/<agent>-<purpose>`, with the two-digit task number inherited from the task branch. Defect, spike and maintenance branches use `fix/<slug>`, `spike/<slug>` and `chore/<slug>`. One task heading is one integration branch; checkboxes inside it do not create branches.
 <!-- BEGIN agent-style v0.9.0 -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <!-- Adapter: AGENTS.md cross-agent standard -->
