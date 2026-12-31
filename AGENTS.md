@@ -37,6 +37,25 @@ Project-specific rules for the contract release service. Generic engineering pra
 - Keep production money, date and status rules in `contract.py`, never in step definitions or test helpers. A new scenario goes in the feature file that owns its capability; do not add ad hoc test scripts for behaviour that belongs in a feature.
 - `approve_release.feature` carries exactly the seven observed scenarios; additional approval rules go in `approve_release_rules.feature`.
 
+## OpenSpec and Superpowers Reconciliation
+
+OpenSpec owns the change lifecycle, spec deltas, artifact format and task checkboxes. Superpowers skills own how the engineering work is thought through, written, tested, debugged, reviewed and finished. Use the skill where its trigger applies; do not restate its rules here.
+
+| Phase | OpenSpec workflow | Superpowers practice | Output and source of truth |
+| --- | --- | --- | --- |
+| Frame the problem | `openspec-explore` | `brainstorming`, `grilling`, `domain-modeling` when the trigger applies | Decisions and terms land in the canonical spec and `GLOSSARY.md`; the OpenSpec design only records the technical how |
+| Plan the change | `openspec-propose` (or `openspec-update-change` when revising) | `writing-plans` only when tasks need file-level TDD steps | Proposal, delta specs, design and `tasks.md` live in the OpenSpec change; the detailed execution plan is `docs/superpowers/plans/…` and cites the change |
+| Implement | `openspec-apply-change` | `test-driven-development`, plus `executing-plans` or `subagent-driven-development` for the plan; `using-git-worktrees` for isolation | Follow the plan task by task; check an OpenSpec box only after that task's verification passes |
+| Debug | Stay inside `openspec-apply-change` | `systematic-debugging` or `root-cause-finder` | Add the failing regression check first; fix the owning layer, not the downstream symptom |
+| Verify and review | Project quality gate; `openspec-verify-change` only when installed | `verification-before-completion`, `lean-testing`, `requesting-code-review` or `open-code-review`, `/style-review` for Markdown | Evidence and flowchart comparison in merge notes; no success claim without observed output |
+| Finish | `openspec-archive-change` only after every task is checked and the user approves archive | `finishing-a-development-branch` | Merged branch, updated `openspec/specs/`, archived change; the user requests archive |
+
+- **Precedence:** user instruction, then AGENTS.md, then OpenSpec for change artifacts and task state, then Superpowers for engineering practice. OpenSpec's artifact format wins for files under `openspec/`; Superpowers quality gates still apply to the work.
+- **One task list:** `openspec/changes/contract-release-service/tasks.md` is the only tracker. The superpowers plan is the detailed execution reference for the same numbered work, not a second checklist. If scope changes, update the canonical spec first, revise OpenSpec artifacts with `openspec-update-change`, then the plan in the same change.
+- **One design:** brainstorming feeds decisions into the canonical spec and OpenSpec `design.md`. Do not run `openspec-propose` and `writing-plans` as competing design documents; `writing-plans` produces only the execution plan after design approval.
+- **Installed core only:** the OpenSpec profile here is the core six plus the `openspec` router. `openspec-verify-change`, `new`, `continue`, `ff`, `bulk-archive` and `onboard` are optional and not installed; changing profile needs `openspec config profile` then `openspec update`. Do not assume an optional workflow is available; use the installed core and the project quality gate.
+- **Architecture of this repo:** `docs/specs/contract-release-service/Contract release service spec.md` is the canonical product contract, `openspec/changes/contract-release-service/` is the change state and delta criteria, `docs/specs/contract-release-service/scenario-traceability.md` maps criteria to executable scenarios, and `docs/superpowers/plans/2026-12-31-contract-release-service.md` is the detailed execution plan. Link to these instead of copying their content.
+
 ## Verification and Merge Gate
 
 - Before claiming a task complete, run the project quality gate above. Run `openspec validate contract-release-service --strict` after changing planning artifacts.
