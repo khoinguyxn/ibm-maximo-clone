@@ -59,7 +59,7 @@ OpenSpec owns the change lifecycle, spec deltas, artifact format and task checkb
 
 ## Verification and Merge Gate
 
-- Task, apply and merge guardrails are injected from `openspec/config.yaml`: quality gate before checking a task, fresh Postgres Testcontainer per test/scenario, exact BMXAA message assertions, `/style-review` on changed Markdown and the code-derived flowchart comparison against report flowcharts F01–F22 in `docs/verification/slice-1-flowchart-comparison.md`. Change them in `openspec/config.yaml`, not here.
+- Task, apply and merge guardrails are injected from `openspec/config.yaml`: `/open-code-review` on every pending change before commit/merge with verified critical, high and medium findings resolved, quality gate before checking a task, fresh Postgres Testcontainer per test/scenario, exact BMXAA message assertions, `/style-review` on changed Markdown and the code-derived flowchart comparison against report flowcharts F01–F22 in `docs/verification/slice-1-flowchart-comparison.md`. Change them in `openspec/config.yaml`, not here.
 - Run `openspec validate contract-release-service --strict` after changing planning artifacts. The CLI quality commands are listed under Project Context; integration tests need Docker.
 
 ## Active Task Branches

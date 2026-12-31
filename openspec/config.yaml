@@ -18,6 +18,7 @@ rules:
     - Record only the technical how; the canonical product spec is the what.
   tasks:
     - End every task with a commit.
+    - Before each commit, run `/open-code-review` on the pending change and resolve every verified critical, high or medium finding.
     - Each task states how to verify completion (test, command or artifact).
     - For database or BDD work, require one fresh Postgres Testcontainer per scenario or test item and one pytest-bdd step-definition binding per Gherkin step line.
     - Include scenario-traceability.md updates whenever a scenario is added, renamed or removed.
@@ -26,9 +27,10 @@ operations:
   apply:
     guidance:
       - Before checking a task, run `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run lint-imports` and the task's `uv run pytest` tests; record observed results.
+      - Before each commit, run `/open-code-review` on the pending change and resolve every verified critical, high or medium finding; record any uncertain finding and why it was not changed.
       - Keep the context guards on every task (pure contract.py, fresh container per scenario, exact BMXAA status/code/message assertions).
       - If scope changes, update the canonical spec first, then run `openspec-update-change` and update the plan in the same change.
       - Before merge, run `/style-review` on every added or modified Markdown file and complete `docs/verification/slice-1-flowchart-comparison.md` from the implemented code against report flowcharts F01–F22 in `docs/evidence/maximo-contracts-lab/EVIDENCE_REPORT.md` §13.
   archive:
     guidance:
-      - Archive only after every task is checked, the user approves archive, the quality gate passes and the flowchart comparison is complete.
+      - Archive only after every task is checked, the user approves archive, the quality gate and `/open-code-review` findings are resolved, and the flowchart comparison is complete.
