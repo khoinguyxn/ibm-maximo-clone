@@ -1,9 +1,10 @@
 import logging
 
+from pytest import LogCaptureFixture
+
 from app.common.errors import Error
 from app.common.logging import logged
 from app.common.result import Result
-from pytest import LogCaptureFixture
 
 
 class Handler:

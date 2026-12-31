@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 import pytest
+
 from app.common.money import format_money, validate_money
 
 
