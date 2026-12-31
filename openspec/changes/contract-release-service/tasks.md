@@ -6,11 +6,11 @@
 - [x] 1.2 Create the uv project pinned to Python 3.15.0 in `.python-version` and `pyproject.toml`, with runtime and dev dependencies, Ruff, ty, pytest, import-linter, `.env.example`, and `docker-compose.yml` for Postgres; verify `uv sync` succeeds and `uv run python --version` prints `Python 3.15.0`
 - [x] 1.3 Implement `common` Result, Error, Clock, AuditEvent, handler protocols, the logging decorator, timestamp formatting and the vi-VN `format_money` helper with unit tests; verify `uv run pytest tests/unit/test_result.py tests/unit/test_money.py tests/unit/test_serialization.py tests/unit/test_logging_decorator.py` passes
 - [x] 1.4 Implement the FastAPI app factory and shared error handlers for `INVALID_INPUT`, `INTERNAL_ERROR` and `Error` results; verify the app factory and error-envelope unit tests pass
-- [ ] 1.5 Add the architecture import rules and verify `uv run lint-imports` passes with `contract.py` independent of FastAPI, SQLAlchemy and Pydantic
+- [x] 1.5 Add the architecture import rules and verify `uv run lint-imports` passes with `contract.py` independent of FastAPI, SQLAlchemy and Pydantic
 
 ## 2. Domain
 
-- [ ] 2.1 Implement the Contract aggregate, Release, enums, balances and the create-release and approve-release rules in `features/contracts/contract.py`, with `ContractErrors`; verify domain unit tests cover R1–R9, D1–D5, inclusive limits, exclusive end and expiry-at-approval, and `uv run lint-imports` passes
+- [x] 2.1 Implement the Contract aggregate, Release, enums, balances and the create-release and approve-release rules in `features/contracts/contract.py`, with `ContractErrors`; verify domain unit tests cover R1–R9, D1–D5, inclusive limits, exclusive end and expiry-at-approval, and `uv run lint-imports` passes
 
 ## 3. Persistence
 
