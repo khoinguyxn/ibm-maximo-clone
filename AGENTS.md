@@ -31,7 +31,7 @@ Project-specific rules for the contract release service. Generic engineering pra
 ## Behaviour Scenarios and Step Definitions
 
 - Feature files live in `tests/integration/features/*.feature`; step definitions live in `tests/integration/features/steps/` and are loaded with pytest-bdd. Copy Gherkin blocks from the spec section `Acceptance scenarios and open items`.
-- OpenSpec delta `#### Scenario:` entries are requirement criteria, not feature files. `docs/specs/contract-release-service/scenario-traceability.md` maps every delta scenario to a named canonical Gherkin scenario or, for one non-API-can-reach case, a named unit test. Only the canonical Gherkin blocks are copied into `.feature` files; each Gherkin step line binds to exactly one pytest-bdd definition. BMXAA rejection and warning steps assert HTTP status, code and the exact spec message template.
+- OpenSpec delta `#### Scenario:` entries are requirement criteria, not feature files; `docs/specs/contract-release-service/scenario-traceability.md` maps every capability-scoped delta scenario to a named canonical Gherkin scenario or unit test. The injected test guardrails (step-definition binding, BMXAA message assertions, fresh Testcontainer per scenario) live in `openspec/config.yaml`.
 - `docs/evidence/maximo-contracts-lab/features/purchase_contracts_guardrails.feature` is the 79-scenario Maximo lab record, not a service test suite. Only the spec's service scenarios become executable features; keep the lab feature unchanged as evidence.
 - Write scenarios in the business wording of `approve_release.feature`. Keep steps thin delegates: call the JSON API, and read Postgres directly only for committed or remaining amounts, audit rows, schema and database-role assertions.
 - Keep production money, date and status rules in `contract.py`, never in step definitions or test helpers. A new scenario goes in the feature file that owns its capability; do not add ad hoc test scripts for behaviour that belongs in a feature.
@@ -55,13 +55,12 @@ OpenSpec owns the change lifecycle, spec deltas, artifact format and task checkb
 - **One design:** brainstorming feeds decisions into the canonical spec and OpenSpec `design.md`. Do not run `openspec-propose` and `writing-plans` as competing design documents; `writing-plans` produces only the execution plan after design approval.
 - **Installed core only:** the OpenSpec profile here is the core six plus the `openspec` router. `openspec-verify-change`, `new`, `continue`, `ff`, `bulk-archive` and `onboard` are optional and not installed; changing profile needs `openspec config profile` then `openspec update`. Do not assume an optional workflow is available; use the installed core and the project quality gate.
 - **Architecture of this repo:** `docs/specs/contract-release-service/Contract release service spec.md` is the canonical product contract, `openspec/changes/contract-release-service/` is the change state and delta criteria, `docs/specs/contract-release-service/scenario-traceability.md` maps criteria to executable scenarios, and `docs/superpowers/plans/2026-12-31-contract-release-service.md` is the detailed execution plan. Link to these instead of copying their content.
+- **Injected guardrails:** task, apply and archive guardrails live in `openspec/config.yaml` so OpenSpec injects them into every run. AGENTS.md keeps project facts, architecture and pointers; change a task or apply guardrail in `openspec/config.yaml`, not here.
 
 ## Verification and Merge Gate
 
-- Before claiming a task complete, run the project quality gate above. Run `openspec validate contract-release-service --strict` after changing planning artifacts.
-- Integration fixtures start a fresh Postgres Testcontainer per test and per pytest-bdd scenario (function-scoped). Never reuse a container across scenarios or rely on truncating tables for isolation.
-- Before requesting merge, complete the flowchart comparison task: produce a flowchart from the implemented code and compare it with report flowcharts F01–F22 in `docs/verification/slice-1-flowchart-comparison.md`. This is a merge gate in addition to tests.
-- Run the installed `/style-review` skill on every Markdown file a branch adds or modifies before merging into `main`; record audited paths and findings in the merge notes.
+- Task, apply and merge guardrails are injected from `openspec/config.yaml`: quality gate before checking a task, fresh Postgres Testcontainer per test/scenario, exact BMXAA message assertions, `/style-review` on changed Markdown and the code-derived flowchart comparison against report flowcharts F01–F22 in `docs/verification/slice-1-flowchart-comparison.md`. Change them in `openspec/config.yaml`, not here.
+- Run `openspec validate contract-release-service --strict` after changing planning artifacts. The CLI quality commands are listed under Project Context; integration tests need Docker.
 
 ## Active Task Branches
 
